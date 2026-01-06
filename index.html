@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rice Bowl HK 🇮🇩 - Cita Rasa Nusantara</title>
+
+<style>
+:root{
+  --green:#2f6b4f;
+  --cream:#f6f1e7;
+  --orange: #e67e22;
+}
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  font-family:"Segoe UI", Arial, sans-serif;
+}
+
+body{
+  background:var(--cream);
+  scroll-snap-type: y mandatory;
+  overflow-y: scroll;
+}
+
+/* SECTION */
+section {
+  min-height:100vh;
+  scroll-snap-align:start;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  padding:18px;
+  background-size:cover;
+  background-position:center;
+}
+
+/* CARD */
+.card{
+  background:rgba(246,241,231,0.96);
+  border-radius:26px;
+  padding:26px 22px;
+  max-width:420px;
+  width:100%;
+  box-shadow:0 18px 40px rgba(0,0,0,0.18);
+}
+
+/* TEXT */
+h1,h2,h3{
+  color:var(--green);
+  text-align:center;
+  margin-bottom:12px;
+}
+
+p{
+  text-align:center;
+  margin-bottom:10px;
+}
+
+.highlight {
+  color: var(--orange);
+  font-weight: bold;
+}
+
+/* INPUT */
+input[type="text"], select{
+  width:100%;
+  padding:14px;
+  border-radius:14px;
+  border:1px solid #ccc;
+  margin-bottom:14px;
+  font-size:15px;
+}
+
+/* OPTION */
+.option{
+  background:white;
+  border-radius:14px;
+  padding:10px 12px;
+  margin:6px 0;
+  display:flex;
+  align-items:center;
+  cursor:pointer;
+}
+
+.option input{
+  margin-right:8px;
+}
+
+/* MENU */
+.menu{
+  background:white;
+  border-radius:18px;
+  padding:14px;
+  margin:12px 0;
+}
+
+.menu img{
+  width:100%;
+  border-radius:14px;
+  margin-bottom:8px;
+}
+
+.price{
+  font-weight:bold;
+  color: var(--green);
+  margin-bottom:6px;
+}
+
+/* STICKY */
+.sticky{
+  position:sticky;
+  bottom:10px;
+  background:var(--cream);
+  padding-top:10px;
+}
+
+button{
+  width:100%;
+  padding:16px;
+  background:var(--green);
+  color:white;
+  border:none;
+  border-radius:30px;
+  font-size:17px;
+  font-weight:bold;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(47, 107, 79, 0.3);
+}
+
+/* Halaman Terima Kasih */
+#thanks-screen {
+    display: none;
+    text-align: center;
+}
+
+#thanks-screen h1 { font-size: 2.5rem; }
+
+/* BG */
+.hero{background-image:url("https://images.unsplash.com/photo-1604909053062-8f9aefb2fca4");}
+.form{background-image:url("https://images.unsplash.com/photo-1625943555419-56a2cb596640");}
+.menu-bg{background-image:url("https://images.unsplash.com/photo-1598514982841-9dbbb07b34b4");}
+
+footer{
+  margin-top:14px;
+  text-align:center;
+  font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<div id="main-content">
+    <section class="hero">
+      <div class="card">
+        <h1>Rice Bowl HK (印尼）🇮🇩</h1>
+        <p class="highlight">Kehangatan Masakan Rumah di Setiap Suapan 🍚✨</p>
+        <p>Cita rasa otentik Nusantara, dibuat fresh tanpa bahan pengawet.</p>
+        <hr style="margin: 15px 0; border: 0; border-top: 1px solid #ddd;">
+        <p><b>⚠️ INFO PENTING: <br>Sistem PO H-1 (Wajib pesan 1 hari sebelum)</b> 🍱</p>
+      </div>
+    </section>
+
+    <section class="form">
+      <div class="card">
+        <h2>Data Pemesanan 📝</h2>
+        <input type="text" id="nama" placeholder="Nama pemesan">
+
+        <h3>Jam Ambil ⏰</h3>
+        <label class="option"><input type="radio" name="jam" value="06.00 Pagi">06.00 Pagi</label>
+        <label class="option"><input type="radio" name="jam" value="07.00 Pagi">07.00 Pagi</label>
+
+        <h3>Jumlah Porsi 🍱</h3>
+        <select id="porsi">
+          <option value="1">1 Porsi</option>
+          <option value="2">2 Porsi</option>
+          <option value="3">3 Porsi</option>
+          <option value="4">4 Porsi</option>
+          <option value="5">5 Porsi</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="menu-bg">
+      <div class="card">
+        <h2>Pilih Menu Favorit 🌶️</h2>
+
+        <div class="menu">
+          <img src="https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec">
+          <div class="price">NT 55</div>
+          <label class="option">
+            <input type="radio" name="menu" value="Ayam Goreng Crispy Sambal Matah">
+            Ayam Goreng Crispy Sambal Matah 🥩🔥
+          </label>
+        </div>
+
+        <div class="menu">
+          <img src="https://images.unsplash.com/photo-1606755962773-0c92c6df1f2b">
+          <div class="price">NT 55</div>
+          <label class="option">
+            <input type="radio" name="menu" value="Ayam Goreng Crispy Mayo">
+            Ayam Goreng Crispy Mayo 🍗🥛
+          </label>
+        </div>
+
+        <div class="menu">
+          <img src="https://images.unsplash.com/photo-1551218808-94e220e084d2">
+          <div class="price">NT 58</div>
+          <label class="option">
+            <input type="radio" name="menu" value="Ayam BBQ">
+            Ayam BBQ 🍖🍯
+          </label>
+        </div>
+
+        <h3>Pilihan Nasi 🍚</h3>
+        <label class="option"><input type="radio" name="nasi" value="Nasi Putih">Nasi Putih</label>
+        <label class="option"><input type="radio" name="nasi" value="Nasi Daun Jeruk">Nasi Daun Jeruk 🍃</label>
+
+        <div class="sticky">
+          <button onclick="sendWA()">KIRIM PESANAN SEKARANG 📲</button>
+        </div>
+
+        <footer>WA: 085941154990</footer>
+      </div>
+    </section>
+</div>
+
+<section id="thanks-screen" class="hero">
+    <div class="card">
+        <h1>TERIMA KASIH! 🙏✨</h1>
+        <p style="font-size: 1.2rem;">Pesanan Anda sedang kami teruskan ke WhatsApp.</p>
+        <p>Mohon tunggu konfirmasi dari kami ya. Selamat menikmati masakan rumah yang otentik! 🇮🇩🍚</p>
+        <br>
+        <button onclick="location.reload()">Pesan Lagi</button>
+    </div>
+</section>
+
+<script>
+function sendWA(){
+  const nama = document.getElementById("nama").value;
+  const jam = document.querySelector('input[name="jam"]:checked');
+  const menu = document.querySelector('input[name="menu"]:checked');
+  const nasi = document.querySelector('input[name="nasi"]:checked');
+  const porsi = document.getElementById("porsi").value;
+
+  if(!nama || !jam || !menu || !nasi){
+    alert("Waduh, datanya belum lengkap nih 🙏 Silakan lengkapi dulu ya!");
+    return;
+  }
+
+  const pesan =
+`🇮🇩 *PESANAN RICE BOWL HK* 🇮🇩
+---------------------------------------
+👤 *Nama:* ${nama}
+⏰ *Jam Ambil:* ${jam.value}
+🍱 *Menu:* ${menu.value}
+🍚 *Nasi:* ${nasi.value}
+🔢 *Jumlah:* ${porsi} Porsi
+---------------------------------------
+✅ *Pesan H-1 Terkonfirmasi*
+Terima kasih! 🙏`;
+
+  // Buka WhatsApp
+  window.open(
+    "https://wa.me/6285941154990?text=" + encodeURIComponent(pesan),
+    "_blank"
+  );
+
+  // Munculkan Halaman Terima Kasih
+  document.getElementById("main-content").style.display = "none";
+  document.getElementById("thanks-screen").style.display = "flex";
+}
+</script>
+
+</body>
+</html>
