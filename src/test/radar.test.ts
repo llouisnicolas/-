@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Kline, OiPoint } from "@/lib/binance/parse";
-import { addSignal, buildSignal, evaluate, forwardReturns, needsForwardCheck, oiAccel, radarMetrics, signalsToCsv, type RadarDeep } from "@/lib/binance/radar";
+import { addSignal, buildReclaimSignal, buildSignal, deviation, evaluate, evaluateDeviation, forwardReturns, needsForwardCheck, oiAccel, radarMetrics, signalsToCsv, type RadarDeep } from "@/lib/binance/radar";
 
 const BAR = 300_000;
 function bar(i: number, vol: number, o: Partial<Kline> = {}): Kline {
@@ -13,7 +13,7 @@ function series(trigger: Kline, forming = 9999): Kline[] {
   return [...ks, trigger, bar(21, forming)];
 }
 const NOW = 21 * BAR + 1000;
-const cfg = { minRvol: 2, minScore: 50 };
+const cfg = { minRvol: 2, minScore: 50, minReclaimVol: 1.5 };
 
 describe("radarMetrics", () => {
   it("measures RVOL on the last closed candle against the 20 closed candles before it", () => {
@@ -102,7 +102,62 @@ describe("signal history", () => {
   });
   it("exports a CSV with empty cells for unobserved values", () => {
     const [head, line] = signalsToCsv([sig]).split("\n");
-    expect(head?.split(",")).toHaveLength(18);
-    expect(line).toContain("ABCUSDT,5m,bullish,101,72,3,200,0.5,0.4,,,,,,,");
+    expect(head?.split(",")).toHaveLength(21);
+    expect(line).toContain("ABCUSDT,5m,bullish,101,72,3,200,0.5,0.4,,,,,,,expansion,,,");
+  });
+});
+
+describe("deviation / reclaim", () => {
+  /** 20 range candles (low 99, volume 100), then the given last three closed candles. */
+  const closed = (a: Kline, b: Kline, c: Kline): Kline[] => {
+    const ks: Kline[] = [];
+    for (let i = 0; i < 20; i++) ks.push(bar(i, 100));
+    return [...ks, a, b, c];
+  };
+  const calm = (i: number) => bar(i, 100, { low: 99.5 });
+  const sweep = bar(21, 120, { low: 98, close: 98.5 });
+
+  it("confirms a sweep of the range low that closes back above it on enough volume", () => {
+    const d = deviation(closed(calm(20), sweep, bar(22, 300, { low: 98.4, close: 100 })));
+    expect(d?.rangeLow).toBe(99);
+    expect(d?.sweep?.volumeRatio).toBeCloseTo(3);
+    expect(d?.sweep?.barsAgo).toBe(1);
+    const ev = evaluateDeviation(d, 1.5);
+    expect(ev.state).toBe("confirmed");
+    // invalidation is the low of the sweep, 2% under the last close of 100
+    expect(ev.invalidation).toBe(98);
+    expect(ev.invalidationDistPct).toBeCloseTo(2);
+  });
+  it("does not confirm a reclaim without relative volume", () => {
+    const d = deviation(closed(calm(20), sweep, bar(22, 110, { low: 98.4, close: 100 })));
+    expect(d?.sweep?.volumeRatio).toBeCloseTo(1.2);
+    expect(evaluateDeviation(d, 1.5).state).toBe("unconfirmed");
+    expect(evaluateDeviation(d, 1.2).state).toBe("confirmed");
+  });
+  it("reports a sweep that has not closed back above the range low, even on high volume", () => {
+    const ev = evaluateDeviation(deviation(closed(calm(20), calm(21), bar(22, 900, { low: 97, close: 98.9 }))), 1.5);
+    expect(ev.state).toBe("swept");
+    expect(ev.invalidation).toBe(97);
+  });
+  it("reports no sweep, and insufficient history, instead of a signal", () => {
+    expect(evaluateDeviation(deviation(closed(calm(20), calm(21), bar(22, 900, { low: 99, close: 100 }))), 1.5).state).toBe("none");
+    expect(deviation(closed(calm(20), sweep, calm(22)).slice(1))).toBeNull();
+    expect(evaluateDeviation(null, 1.5).state).toBe("insufficient");
+  });
+  it("ignores the forming candle and saves a reclaim signal with its invalidation price", () => {
+    const ks = [...closed(calm(20), sweep, bar(22, 300, { low: 98.4, close: 100 })), bar(23, 9999, { low: 90, close: 91 })];
+    const res = radarMetrics(ks, 23 * BAR + 1000);
+    if (!res.ok) throw new Error("expected metrics");
+    const dev = evaluateDeviation(res.m.dev, cfg.minReclaimVol);
+    expect(dev.state).toBe("confirmed");
+    const sig = buildReclaimSignal("ABCUSDT", "5m", res.m, null, evaluate(res.m, null, cfg), dev, NOW);
+    expect(sig.kind).toBe("reclaim");
+    expect(sig.invalidation).toBe(98);
+    expect(sig.volRatio).toBeCloseTo(3);
+    // a reclaim does not suppress an expansion signal on the same contract, a repeat reclaim is dropped
+    const list = addSignal([], sig, 7_200_000, 10);
+    expect(addSignal(list, { ...sig, id: "again", candleClose: sig.candleClose + BAR }, 7_200_000, 10)).toBe(list);
+    const { kind: _k, ...expansion } = sig;
+    expect(addSignal(list, { ...expansion, id: "exp" }, 7_200_000, 10)).toHaveLength(2);
   });
 });

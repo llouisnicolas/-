@@ -52,6 +52,8 @@ export interface RadarMetrics {
   moveMult: number | null;
   /** Kline-based futures CVD of the last closed candle ÷ its volume, −1..1. */
   cvdShare: number | null;
+  /** Deviation / reclaim reading. Null when there are too few closed candles for it. */
+  dev: Deviation | null;
 }
 
 export type RadarResult = { ok: true; m: RadarMetrics } | { ok: false; reason: "insufficient" | "stale" };
@@ -99,6 +101,7 @@ export function radarMetrics(klines: Kline[], now: number): RadarResult {
       compression: early > 0 ? recent / early : null,
       moveMult: baseRangePct > 0 ? Math.abs(move3Pct) / baseRangePct : null,
       cvdShare: last.quoteVolume > 0 ? (2 * last.takerBuyQuote - last.quoteVolume) / last.quoteVolume : null,
+      dev: deviation(closed),
     },
   };
 }
@@ -138,6 +141,8 @@ export interface RadarDeep {
 export interface RadarConfig {
   minRvol: number;
   minScore: number;
+  /** Minimum volume ratio for a confirmed deviation / reclaim. */
+  minReclaimVol: number;
 }
 export interface ScorePart {
   id: "rvol" | "accel" | "compression" | "cvd" | "oi" | "oiAccel";
@@ -227,6 +232,121 @@ export function evaluate(m: RadarMetrics, deep: RadarDeep | null, cfg: RadarConf
   return { score, parts, direction, status, reasons };
 }
 
+// ---- Deviation / reclaim (V2 beta) ----
+
+/** The "recent range": this many closed candles before the sweep window. */
+export const RANGE_BARS = 20;
+/** A sweep counts only inside the last this-many closed candles. */
+export const SWEEP_BARS = 3;
+
+export interface DeviationSweep {
+  /** Lowest low from the first sweeping candle to the last closed candle. Also the invalidation level. */
+  low: number;
+  /** How far that low went under the range low, % of the range low. */
+  depthPct: number;
+  /** Close time of the first candle that traded under the range low. */
+  candleClose: number;
+  /** Closed candles since that candle; 0 = the last closed candle itself. */
+  barsAgo: number;
+  /** The last closed candle closed back above the range low. */
+  reclaimed: boolean;
+  /** Highest quote volume of one candle from the sweep to the last closed candle. */
+  peakVolume: number;
+  /** Mean quote volume of the range candles. */
+  baselineVolume: number;
+  /** peakVolume / baselineVolume. Null when the baseline is zero. */
+  volumeRatio: number | null;
+}
+export interface Deviation {
+  /** Lowest low / highest high of the RANGE_BARS closed candles before the sweep window. */
+  rangeLow: number;
+  rangeHigh: number;
+  /** Close of the last closed candle. */
+  price: number;
+  /** Null when none of the last SWEEP_BARS closed candles traded under the range low. */
+  sweep: DeviationSweep | null;
+}
+
+/** Closed candles only, oldest first. Null when there are fewer than RANGE_BARS + SWEEP_BARS of them. */
+export function deviation(closed: Kline[]): Deviation | null {
+  if (closed.length < RANGE_BARS + SWEEP_BARS) return null;
+  const range = closed.slice(-(RANGE_BARS + SWEEP_BARS), -SWEEP_BARS);
+  const recent = closed.slice(-SWEEP_BARS);
+  const last = recent[recent.length - 1];
+  if (!last) return null;
+  let rangeLow = Number.POSITIVE_INFINITY;
+  let rangeHigh = Number.NEGATIVE_INFINITY;
+  for (const k of range) {
+    rangeLow = Math.min(rangeLow, k.low);
+    rangeHigh = Math.max(rangeHigh, k.high);
+  }
+  if (!Number.isFinite(rangeLow) || rangeLow <= 0) return null;
+  const first = recent.findIndex((k) => k.low < rangeLow);
+  const firstBar = recent[first];
+  if (first < 0 || !firstBar) return { rangeLow, rangeHigh, price: last.close, sweep: null };
+  const after = recent.slice(first);
+  let low = Number.POSITIVE_INFINITY;
+  let peakVolume = 0;
+  for (const k of after) {
+    low = Math.min(low, k.low);
+    peakVolume = Math.max(peakVolume, k.quoteVolume);
+  }
+  const baselineVolume = mean(range.map((k) => k.quoteVolume));
+  return {
+    rangeLow,
+    rangeHigh,
+    price: last.close,
+    sweep: {
+      low,
+      depthPct: ((rangeLow - low) / rangeLow) * 100,
+      candleClose: firstBar.closeTime,
+      barsAgo: recent.length - 1 - first,
+      reclaimed: last.close > rangeLow,
+      peakVolume,
+      baselineVolume,
+      volumeRatio: baselineVolume > 0 ? peakVolume / baselineVolume : null,
+    },
+  };
+}
+
+export type DeviationState = "confirmed" | "unconfirmed" | "swept" | "none" | "insufficient";
+export interface DeviationEval {
+  state: DeviationState;
+  /** A closed candle below this price cancels the setup. Null without a sweep. */
+  invalidation: number | null;
+  /** How far the last close is above the invalidation price, % of the last close. Negative = already below. */
+  invalidationDistPct: number | null;
+  reasons: string[];
+}
+
+/**
+ * confirmed: a recent candle traded under the range low, the last closed candle closed back above it,
+ * and the busiest candle of that move had at least `minVolRatio` times the range's average volume.
+ * unconfirmed: the same without the volume. swept: under the range low and not closed back above it.
+ * A description of what the closed candles did, never a forecast.
+ */
+export function evaluateDeviation(d: Deviation | null, minVolRatio: number): DeviationEval {
+  if (!d) {
+    return { state: "insufficient", invalidation: null, invalidationDistPct: null, reasons: [`Fewer than ${RANGE_BARS + SWEEP_BARS} closed candles for this window`] };
+  }
+  const s = d.sweep;
+  if (!s) {
+    return { state: "none", invalidation: null, invalidationDistPct: null, reasons: [`None of the last ${SWEEP_BARS} closed candles traded under the range low`] };
+  }
+  const volOk = s.volumeRatio !== null && s.volumeRatio >= minVolRatio;
+  const state: DeviationState = !s.reclaimed ? "swept" : volOk ? "confirmed" : "unconfirmed";
+  const reasons = [
+    `Traded ${s.depthPct.toFixed(2)}% under the ${RANGE_BARS}-candle range low ${s.barsAgo === 0 ? "in the last closed candle" : `${s.barsAgo} closed candle${s.barsAgo === 1 ? "" : "s"} before the last one`}`,
+    s.reclaimed
+      ? `Last closed candle is ${sg((d.price / d.rangeLow - 1) * 100)}% above the range low`
+      : `Last closed candle is ${sg((d.price / d.rangeLow - 1) * 100)}% versus the range low: not reclaimed`,
+    s.volumeRatio === null
+      ? "Volume ratio unavailable (range volume is zero)"
+      : `Volume ratio ${s.volumeRatio.toFixed(2)}× (busiest candle of the move ${fmtUsd(s.peakVolume)} USDT vs ${fmtUsd(s.baselineVolume)} range average), ${volOk ? "at or above" : "below"} the ${minVolRatio}× minimum`,
+  ];
+  return { state, invalidation: s.low, invalidationDistPct: d.price > 0 ? ((d.price - s.low) / d.price) * 100 : null, reasons };
+}
+
 // ---- Signal history ----
 
 export const HORIZONS = [
@@ -237,8 +357,16 @@ export const HORIZONS = [
 ] as const;
 export type HorizonId = (typeof HORIZONS)[number]["id"];
 
+export type SignalKind = "expansion" | "reclaim";
+/** Signals saved before V2 have no kind: they are expansions. */
+export const signalKind = (s: Signal): SignalKind => s.kind ?? "expansion";
+
 export interface Signal {
   id: string;
+  kind?: SignalKind;
+  /** Reclaim signals only: volume ratio and the price that cancels the setup. */
+  volRatio?: number | null;
+  invalidation?: number | null;
   /** Device clock when this browser first saw the signal. */
   detectedAt: number;
   /** Close time of the candle that triggered it. */
@@ -283,10 +411,21 @@ export function buildSignal(symbol: string, window: RadarWindowId, m: RadarMetri
   };
 }
 
-/** Keeps the FIRST detection: a repeat for the same contract, window and direction inside the cooldown is dropped. Newest first, bounded. */
+export function buildReclaimSignal(symbol: string, window: RadarWindowId, m: RadarMetrics, deep: RadarDeep | null, ev: RadarEval, dev: DeviationEval, now: number): Signal {
+  return {
+    ...buildSignal(symbol, window, m, deep, ev, "bullish", now),
+    id: `${symbol}-${window}-reclaim-${m.candleClose}`,
+    kind: "reclaim",
+    volRatio: m.dev?.sweep?.volumeRatio ?? null,
+    invalidation: dev.invalidation,
+    reasons: dev.reasons,
+  };
+}
+
+/** Keeps the FIRST detection: a repeat for the same contract, window, signal type and direction inside the cooldown is dropped. Newest first, bounded. */
 export function addSignal(list: Signal[], s: Signal, cooldownMs: number, max: number): Signal[] {
   const dup = list.some(
-    (x) => x.symbol === s.symbol && x.window === s.window && x.direction === s.direction && Math.abs(s.candleClose - x.candleClose) < cooldownMs,
+    (x) => x.symbol === s.symbol && x.window === s.window && signalKind(x) === signalKind(s) && x.direction === s.direction && Math.abs(s.candleClose - x.candleClose) < cooldownMs,
   );
   if (dup) return list;
   return [s, ...list].slice(0, max);
@@ -317,7 +456,7 @@ export function needsForwardCheck(s: Signal, now: number): boolean {
 export function signalsToCsv(list: Signal[]): string {
   const head = [
     "detected_utc", "trigger_candle_close_utc", "symbol", "window", "direction", "price", "score", "rvol", "vol_accel_pp",
-    "compression", "futures_cvd_share", "oi_pct", "oi_accel_pp", "fwd_15m_pct", "fwd_30m_pct", "fwd_1h_pct", "fwd_4h_pct", "reasons",
+    "compression", "futures_cvd_share", "oi_pct", "oi_accel_pp", "fwd_15m_pct", "fwd_30m_pct", "fwd_1h_pct", "fwd_4h_pct", "signal_type", "reclaim_volume_ratio", "invalidation_price", "reasons",
   ];
   const n = (v: number | null) => (v === null ? "" : String(Number(v.toFixed(6))));
   const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
@@ -325,7 +464,7 @@ export function signalsToCsv(list: Signal[]): string {
     [
       new Date(s.detectedAt).toISOString(), new Date(s.candleClose).toISOString(), s.symbol, s.window, s.direction, n(s.price), n(s.score),
       n(s.rvol), n(s.volAccelPp), n(s.compression), n(s.cvdShare), n(s.oiPct), n(s.oiAccelPp),
-      n(s.fwd["15m"]), n(s.fwd["30m"]), n(s.fwd["1h"]), n(s.fwd["4h"]), q(s.reasons.join(" | ")),
+      n(s.fwd["15m"]), n(s.fwd["30m"]), n(s.fwd["1h"]), n(s.fwd["4h"]), signalKind(s), n(s.volRatio ?? null), n(s.invalidation ?? null), q(s.reasons.join(" | ")),
     ].join(","),
   );
   return [head.join(","), ...lines].join("\n");

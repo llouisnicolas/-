@@ -3,8 +3,10 @@ import { errorText, fetchForwardKlines, fetchRadarDeep, fetchRadarKlines } from 
 import { backoffMultiplier, usedIn } from "@/lib/binance/http";
 import {
   addSignal,
+  buildReclaimSignal,
   buildSignal,
   evaluate,
+  evaluateDeviation,
   forwardReturns,
   needsForwardCheck,
   radarMetrics,
@@ -57,7 +59,7 @@ function readStore(): Signal[] {
 /** Rotating scan of every listed contract, deeper OI/spot requests for anomalies, and the local signal history. */
 export function useRadar(symbols: string[], auto: boolean) {
   const [winId, setWinIdState] = useState<RadarWindowId>("5m");
-  const [cfg, setCfg] = useState<RadarConfig>({ minRvol: 2, minScore: 50 });
+  const [cfg, setCfg] = useState<RadarConfig>({ minRvol: 2, minScore: 50, minReclaimVol: 1.5 });
   const [entries, setEntries] = useState<Record<string, RadarEntry>>({});
   const [pass, setPass] = useState<{ completed: number; lastMs: number | null; lastAt: number | null }>({ completed: 0, lastMs: null, lastAt: null });
   const [scanNote, setScanNote] = useState<string | null>(null);
@@ -72,6 +74,7 @@ export function useRadar(symbols: string[], auto: boolean) {
   const entriesRef = useRef<Record<string, RadarEntry>>({});
   const signalsRef = useRef<Signal[]>([]);
   const loadedRef = useRef(false);
+  const unreadableStoreRef = useRef(false);
 
   const setWinId = useCallback((id: RadarWindowId) => {
     entriesRef.current = {};
@@ -86,6 +89,7 @@ export function useRadar(symbols: string[], auto: boolean) {
       signalsRef.current = list;
       setSignals(list);
     } catch (e) {
+      unreadableStoreRef.current = true;
       setStorageError(`Saved signal history could not be read: ${errorText(e)}`);
     }
     loadedRef.current = true;
@@ -94,7 +98,7 @@ export function useRadar(symbols: string[], auto: boolean) {
 
   useEffect(() => {
     signalsRef.current = signals;
-    if (!loaded) return;
+    if (!loaded || unreadableStoreRef.current) return;
     try {
       window.localStorage.setItem(STORE_KEY, JSON.stringify(signals));
       setStorageError(null);
@@ -186,6 +190,8 @@ export function useRadar(symbols: string[], auto: boolean) {
             if (!e.m) continue;
             const ev = evaluate(e.m, e.deep, c);
             if (ev.status === "bullish" || ev.status === "bearish") fresh.push(buildSignal(e.symbol, win.id, e.m, e.deep, ev, ev.status, Date.now()));
+            const dev = evaluateDeviation(e.m.dev, c.minReclaimVol);
+            if (dev.state === "confirmed") fresh.push(buildReclaimSignal(e.symbol, win.id, e.m, e.deep, ev, dev, Date.now()));
           }
           if (fresh.length > 0) {
             setSignals((prev) => fresh.reduce((list, s) => addSignal(list, s, SIGNAL_COOLDOWN_MS, MAX_SIGNALS), prev));
@@ -243,7 +249,11 @@ export function useRadar(symbols: string[], auto: boolean) {
     };
   }, [loaded]);
 
-  const clearSignals = useCallback(() => setSignals([]), []);
+  const clearSignals = useCallback(() => {
+    unreadableStoreRef.current = false;
+    setStorageError(null);
+    setSignals([]);
+  }, []);
 
   return { winId, setWinId, cfg, setCfg, entries, pass, scanNote, signals, clearSignals, storageError };
 }
