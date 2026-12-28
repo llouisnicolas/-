@@ -13,12 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { BASELINE_BARS, EXPANDED_MULT, evaluate, HORIZONS, RADAR_WINDOWS, signalsToCsv, type RadarEval, type RadarStatus, type Signal } from "@/lib/binance/radar";
+import { BASELINE_BARS, EXPANDED_MULT, evaluate, HORIZONS, RADAR_WINDOWS, signalKind, signalsToCsv, type RadarEval, type RadarStatus, type Signal } from "@/lib/binance/radar";
 import { useNow } from "@/lib/clock";
 import { fmtAge, fmtDateTimeUtc, fmtPct, fmtPrice, NA } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DataTable, type Column } from "./DataTable";
 import { Panel, Signed, Unavailable } from "./cells";
+import { ReclaimPanel } from "./ReclaimPanel";
 import { MAX_SIGNALS, RADAR_BATCH, RADAR_MAX_DEEP, RADAR_TICK_MS, SIGNAL_COOLDOWN_MS, type Radar, type RadarEntry } from "./useRadar";
 
 const FLAG: Record<RadarStatus, { label: string; cls: string; rank: number }> = {
@@ -222,10 +223,33 @@ export function RadarPanel({ radar, total, auto, onSelect }: { radar: Radar; tot
       { id: "t", header: "First seen", hint: "When this browser first detected it (UTC)", sort: (s) => s.detectedAt, cell: (s) => fmtDateTimeUtc(s.detectedAt) },
       { id: "symbol", header: "Contract", sort: (s) => s.symbol, cell: (s) => <span className="font-semibold">{s.symbol}</span> },
       { id: "win", header: "Window", sort: (s) => s.window, cell: (s) => s.window },
+      {
+        id: "kind",
+        header: "Type",
+        hint: "Expansion: unusual volume flag. Reclaim: swept the range low and closed back above it with volume.",
+        sort: (s) => signalKind(s),
+        cell: (s) => (signalKind(s) === "reclaim" ? "Reclaim" : "Expansion"),
+      },
       { id: "dir", header: "Direction", sort: (s) => s.direction, cell: (s) => <span className={s.direction === "bullish" ? "text-up" : "text-down"}>{s.direction === "bullish" ? "Bullish" : "Bearish"}</span> },
       { id: "price", header: "Price", hint: "Close of the trigger candle", align: "right", sort: (s) => s.price, cell: (s) => fmtPrice(s.price) },
       { id: "score", header: "Score", align: "right", sort: (s) => s.score, cell: (s) => s.score },
       { id: "rvol", header: "RVOL", align: "right", sort: (s) => s.rvol, cell: (s) => (s.rvol === null ? NA : `${s.rvol.toFixed(2)}×`) },
+      {
+        id: "volratio",
+        header: "Vol ratio",
+        hint: "Reclaim signals only: busiest candle of the sweep and reclaim ÷ average volume of the range candles",
+        align: "right",
+        sort: (s) => s.volRatio ?? null,
+        cell: (s) => (s.volRatio == null ? <span className="text-muted-foreground/60">—</span> : `${s.volRatio.toFixed(2)}×`),
+      },
+      {
+        id: "inv",
+        header: "Invalidation",
+        hint: "Reclaim signals only: the low of the sweep when the signal was recorded. A closed candle below it means the reclaim failed.",
+        align: "right",
+        sort: (s) => s.invalidation ?? null,
+        cell: (s) => (s.invalidation == null ? <span className="text-muted-foreground/60">—</span> : fmtPrice(s.invalidation)),
+      },
       ...HORIZONS.map((h): Column<Signal> => ({
         id: h.id,
         header: `+${h.id}`,
@@ -301,6 +325,8 @@ export function RadarPanel({ radar, total, auto, onSelect }: { radar: Radar; tot
         />
       </Panel>
 
+      <ReclaimPanel radar={radar} auto={auto} onSelect={onSelect} />
+
       <Panel
         title="Signal history"
         note={`${radar.signals.length} of max ${MAX_SIGNALS} · saved on this device only`}
@@ -331,7 +357,7 @@ export function RadarPanel({ radar, total, auto, onSelect }: { radar: Radar; tot
       >
         <p className="border-b px-3 py-2 text-xs text-muted-foreground">
           Signals are recorded only while this app is open and visible in this browser, so there are gaps whenever it is closed, hidden or paused: this is not 24/7
-          coverage and nothing is backfilled. Only the first detection per contract, window and direction is kept; repeats within {SIGNAL_COOLDOWN_MS / 3_600_000}h are
+          coverage and nothing is backfilled. Only the first detection per contract, window, type and direction is kept; repeats within {SIGNAL_COOLDOWN_MS / 3_600_000}h are
           dropped. Forward returns come from Binance 5m futures candles and stay empty until the candle exists.
         </p>
         {radar.storageError && <p role="alert" className="border-b px-3 py-2 text-xs text-down">{radar.storageError}</p>}

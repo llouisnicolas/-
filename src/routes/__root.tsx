@@ -81,10 +81,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "PNZ Terminal V1" },
+      { title: "PNZ Terminal V2 Preview" },
       { name: "description", content: "Read-only Binance futures market intelligence terminal." },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "PNZ Terminal V1" },
+      { property: "og:title", content: "PNZ Terminal V2 Preview" },
       { property: "og:description", content: "Read-only Binance futures market intelligence terminal." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
