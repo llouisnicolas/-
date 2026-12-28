@@ -34,7 +34,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify temporary website responds with PNZ Terminal HTML
         run: |
-          URL=$(grep -oE 'https://[a-zA-Z0-9-]+\\.tmp\\.now' /tmp/vercel-deploy.log | tail -1)
+          URL=$(grep -oE 'https://[a-zA-Z0-9-]+[.]tmp[.]now' /tmp/vercel-deploy.log | tail -1)
           if [ -z "$URL" ]; then echo "No verified deployment URL"; exit 1; fi
           echo "PNZ_DEPLOY_URL=$URL"
           STATUS=$(curl -sS -L --max-time 30 -o /tmp/pnz-ssr.html -w '%{http_code}' "$URL")
