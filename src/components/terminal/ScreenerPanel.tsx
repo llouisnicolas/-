@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { AltcoinComparison } from "./AltcoinComparison";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -185,6 +186,7 @@ export function ScreenerPanel({ rows, tf, flowReady, onSelect }: { rows: Termina
           <Button variant="outline" size="sm" className="h-8" onClick={() => setF(EMPTY)}>Reset</Button>
         </div>
       </div>
+      <AltcoinComparison rows={filtered} onSelect={onSelect} />
       <DataTable
         label="Screener"
         rows={shown}
