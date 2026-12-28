@@ -1,0 +1,26 @@
+name: PNZ 15m Fibonacci Daytrade Backtest
+on:
+  push:
+    branches: [pnz-v2-15m-daytrade-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  daytrade15m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'matplotlib>=3.8,<4'
+      - name: Fetch Binance historical data and run 10000 simulations
+        run: python research/daytrade_15m_fib.py
+      - name: Upload historical trade log and distributions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnz-15m-fib-backtest-results
+          path: results/daytrade15m
+          if-no-files-found: warn
