@@ -1,0 +1,31 @@
+name: PNZ Deviation Historical Backtest
+on:
+  push:
+    branches: [pnz-v2-backtest]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated backtest branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install graph library
+        run: python -m pip install 'matplotlib>=3.8,<4'
+      - name: Run historical Binance scanner and 10000 Monte Carlo paths
+        run: python research/deviation_backtest.py
+      - name: Save results, trade CSV, and chart images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnz-deviation-backtest-10000
+          path: results/backtest
+          if-no-files-found: warn
