@@ -1,4 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { errorText, fetchFlow, type FlowRow } from "@/lib/binance/api";
+import { timeframeById, type TimeframeId } from "@/lib/binance/calc";
+import { findCoinMatches, normalizeCoinQuery } from "@/lib/binance/activitySearch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { classifyActivity, type Activity } from "@/lib/binance/calc";
@@ -18,10 +21,46 @@ const READING: Record<Activity, { label: string; cls: string }> = {
 
 type Row = TerminalRow & { activity: Activity | null };
 
-export function ActivityPanel({ rows, tf, flowReady, onSelect }: { rows: TerminalRow[]; tf: string; flowReady: boolean; onSelect: (s: string) => void }) {
+export function ActivityPanel({ rows, tf, flowReady, onSelect }: { rows: TerminalRow[]; tf: TimeframeId; flowReady: boolean; onSelect: (s: string) => void }) {
   const [minPrice, setMinPrice] = useState("0.3");
   const [minOi, setMinOi] = useState("0.5");
   const [hideFlat, setHideFlat] = useState(true);
+  const [query, setQuery] = useState("");
+  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [extra, setExtra] = useState<{ symbol: string; tf: TimeframeId; status: "loading" | "ready" | "error"; flow: FlowRow | null; message: string | null } | null>(null);
+
+  const normalized = normalizeCoinQuery(query);
+  const matches = useMemo(() => findCoinMatches(rows, query, 12), [rows, query]);
+  const exact = rows.some((r) => r.symbol === normalized) ? normalized : null;
+  const activeSymbol = selectedSymbol ?? exact;
+  const insideTop60 = activeSymbol !== null && rows.slice(0, 60).some((r) => r.symbol === activeSymbol);
+  const outsideTop60 = activeSymbol !== null && !insideTop60;
+
+  // Fetch only the chosen valid symbol, not on every keystroke or for all search suggestions.
+  // Abort stale requests when the symbol, tab or timeframe changes.
+  useEffect(() => {
+    if (!outsideTop60 || !activeSymbol) return;
+    const controller = new AbortController();
+    setExtra({ symbol: activeSymbol, tf, status: "loading", flow: null, message: null });
+    void fetchFlow([activeSymbol], timeframeById(tf), controller.signal, () => {})
+      .then((snap) => {
+        if (controller.signal.aborted) return;
+        setExtra({
+          symbol: activeSymbol,
+          tf,
+          status: "ready",
+          flow: snap.bySymbol[activeSymbol] ?? null,
+          message: snap.failedRequests > 0 ? "Some Binance metrics are unavailable; see N/A cells." : null,
+        });
+      })
+      .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
+        setExtra({ symbol: activeSymbol, tf, status: "error", flow: null, message: errorText(e) });
+      });
+    return () => controller.abort();
+  }, [activeSymbol, outsideTop60, tf]);
+
+  const currentExtra = extra?.symbol === activeSymbol && extra.tf === tf ? extra : null;
 
   const data = useMemo<Row[]>(() => {
     const p = Number(minPrice);
@@ -29,11 +68,15 @@ export function ActivityPanel({ rows, tf, flowReady, onSelect }: { rows: Termina
     const mp = Number.isFinite(p) && p >= 0 ? p : 0;
     const mo = Number.isFinite(o) && o >= 0 ? o : 0;
     return rows
-      .filter((r) => r.flow)
+      .map((r) => ({
+        ...r,
+        flow: r.flow ?? (currentExtra?.status === "ready" && r.symbol === activeSymbol ? currentExtra.flow : null),
+      }))
+      .filter((r) => r.flow && (!normalized || (activeSymbol ? r.symbol === activeSymbol : r.symbol.includes(normalized))))
       .map((r) => ({ ...r, activity: classifyActivity(r.flow?.fut?.pricePct ?? null, r.flow?.oi?.pct ?? null, mp, mo) }))
-      .filter((r) => !hideFlat || r.activity !== "flat")
+      .filter((r) => normalized !== "" || !hideFlat || r.activity !== "flat")
       .sort((a, b) => Math.abs(b.flow?.oi?.pct ?? -1) - Math.abs(a.flow?.oi?.pct ?? -1));
-  }, [rows, minPrice, minOi, hideFlat]);
+  }, [rows, minPrice, minOi, hideFlat, normalized, activeSymbol, currentExtra]);
 
   const columns = useMemo<Column<Row>[]>(
     () => [
@@ -76,10 +119,51 @@ export function ActivityPanel({ rows, tf, flowReady, onSelect }: { rows: Termina
   );
 
   return (
-    <Panel title="Position activity watch" note={`${data.length} contracts · top 60 by 24h volume · ${tf} window${flowReady ? "" : " (not loaded yet)"}`}>
+    <Panel title="Position activity watch" note={`${data.length} contracts · top 60 by 24h volume + on-demand selected coin · ${tf} window${flowReady ? "" : " (not loaded yet)"}`}>
       <p className="border-b px-3 py-2 text-xs text-warn">
         Heuristic only: these labels combine the direction of price and of open interest. They are not Binance data on who opened or closed long or short positions.
       </p>
+      <div className="space-y-2 border-b p-3">
+        <Label htmlFor="activity-coin-search" className="text-[11px] uppercase tracking-wide text-muted-foreground">Search coin / USDT perpetual contract</Label>
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <Input
+            id="activity-coin-search"
+            type="search"
+            value={query}
+            placeholder="Type BTC, ETH or CETUSUSDT"
+            autoComplete="off"
+            onChange={(e) => { setQuery(e.target.value); setSelectedSymbol(null); }}
+            className="h-9 min-w-0 flex-1 font-mono text-xs"
+          />
+          {query && <button type="button" className="rounded-md border px-3 text-xs" onClick={() => { setQuery(""); setSelectedSymbol(null); }} aria-label="Clear coin search">Clear</button>}
+        </div>
+        {normalized && matches.length > 0 && (
+          <div className="flex flex-wrap gap-1" aria-label="Matching Binance contracts">
+            {matches.map((r) => (
+              <button
+                key={r.symbol}
+                type="button"
+                aria-pressed={activeSymbol === r.symbol}
+                onClick={() => { setSelectedSymbol(r.symbol); setQuery(r.symbol); }}
+                className={cn("rounded border px-2 py-1 font-mono text-xs", activeSymbol === r.symbol ? "border-brand text-brand" : "text-muted-foreground")}
+              >
+                {r.symbol}
+              </button>
+            ))}
+          </div>
+        )}
+        {normalized && matches.length === 0 && <p role="status" className="text-xs text-warn">No matching Binance USDT perpetual contract. Check the symbol.</p>}
+        {outsideTop60 && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {currentExtra?.status === "loading" ? "Loading on-demand price and OI data from Binance…" :
+             currentExtra?.status === "error" ? "Binance scan failed: " + currentExtra.message :
+             currentExtra?.status === "ready" ? "On-demand scan outside the top 60. " + (currentExtra.message ?? "Data loaded.") :
+             "Preparing on-demand Binance scan…"}
+          </p>
+        )}
+        {activeSymbol && insideTop60 && !rows.find((r) => r.symbol === activeSymbol)?.flow && <p role="status" className="text-xs text-muted-foreground">Waiting for the top-60 OI and candle scan…</p>}
+        {normalized && <p className="text-xs text-muted-foreground">Search overrides the Hide below thresholds filter so the requested coin remains visible. Select a matching symbol, then tap its table row for the chart.</p>}
+      </div>
       <div className="flex flex-wrap items-end gap-3 border-b p-3">
         <div className="space-y-1">
           <Label htmlFor="a-price" className="text-[11px] uppercase tracking-wide text-muted-foreground">Min |price Δ| (%)</Label>
