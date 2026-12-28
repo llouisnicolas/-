@@ -186,7 +186,7 @@ export function ScreenerPanel({ rows, tf, flowReady, onSelect }: { rows: Termina
           <Button variant="outline" size="sm" className="h-8" onClick={() => setF(EMPTY)}>Reset</Button>
         </div>
       </div>
-      <AltcoinComparison rows={filtered} onSelect={onSelect} />
+      <AltcoinComparison rows={filtered} tf={tf} onSelect={onSelect} />
       <DataTable
         label="Screener"
         rows={shown}
