@@ -109,7 +109,7 @@ export function ReclaimPanel({ radar, auto, onSelect }: { radar: Radar; auto: bo
           ) : (
             <span>
               <span className="font-semibold">{fmtPrice(r.d.invalidation)}</span>
-              <span className="ml-1.5 text-muted-foreground">{r.d.invalidationDistPct === null ? NA : fmtPct(-r.d.invalidationDistPct)}</span>
+              <span className="ml-1.5 text-muted-foreground">{r.d.invalidationDistPct === null ? NA : fmtPct(r.d.invalidationDistPct)}</span>
             </span>
           ),
       },
@@ -121,8 +121,10 @@ export function ReclaimPanel({ radar, auto, onSelect }: { radar: Radar; auto: bo
   return (
     <Panel title="Deviation / reclaim watch" note={`V2 beta · ${confirmed} confirmed · ${rows.length} shown · ${win} candles · closed candles only`}>
       <p className="border-b px-3 py-2 text-xs text-warn">
-        Describes what closed candles did: price traded under its recent range low and closed back above it. It is not a forecast, not advice and nothing is
-        traded for you. Many reclaims fail; the invalidation price is where this reading stops being true.
+        Timeframe: {win} per candle. Range baseline: {RANGE_BARS} closed candles ({RANGE_BARS * (win === "5m" ? 5 : win === "15m" ? 15 : 30)} minutes).
+        Sweep window: last {SWEEP_BARS} closed candles ({SWEEP_BARS * (win === "5m" ? 5 : win === "15m" ? 15 : 30)} minutes).
+        Reclaim requires the last closed candle above the range low; volume confirmation requires at least {min}× baseline.
+        The status is not a backtested probability of a price rise or future deviation.
       </p>
       <div className="flex flex-wrap items-end gap-3 border-b p-3">
         <div className="space-y-1">
