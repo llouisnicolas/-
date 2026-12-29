@@ -10,6 +10,8 @@ import { RiskPanel } from "@/components/terminal/RiskPanel";
 import { RadarPanel } from "@/components/terminal/RadarPanel";
 import { useRadar } from "@/components/terminal/useRadar";
 import { MoversPanel } from "@/components/terminal/MoversPanel";
+import { StrengthPanel } from "@/components/terminal/StrengthPanel";
+import { useStrength } from "@/components/terminal/useStrength";
 import { ScreenerPanel } from "@/components/terminal/ScreenerPanel";
 import { StatusBar } from "@/components/terminal/StatusBar";
 import { useTerminal } from "@/components/terminal/useTerminal";
@@ -18,6 +20,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { id: "movers", label: "Relative strength" },
+  { id: "strength", label: "Alt strength" },
   { id: "radar", label: "Momentum radar" },
   { id: "screener", label: "Screener" },
   { id: "activity", label: "Activity watch" },
@@ -50,6 +53,7 @@ function Index() {
   const t = useTerminal();
   const symbols = useMemo(() => t.rows.map((r) => r.symbol), [t.rows]);
   const radar = useRadar(symbols, t.auto);
+  const strength = useStrength(t.rows);
   const tab = TABS.find((x) => x.id === search.tab)?.id ?? "movers";
   const keep = search.symbol ? { symbol: search.symbol } : {};
   const navigate = Route.useNavigate();
@@ -126,6 +130,8 @@ function Index() {
           !t.marketError && <p className="p-6 text-center text-sm text-muted-foreground">Loading live Binance futures data…</p>
         ) : tab === "movers" ? (
           <MoversPanel rows={t.rows} btcChangePct={t.market.btcChangePct} onSelect={onSelect} />
+        ) : tab === "strength" ? (
+          <StrengthPanel s={strength} rows={t.rows} onOpenChart={onSelect} />
         ) : tab === "radar" ? (
           <RadarPanel radar={radar} total={symbols.length} auto={t.auto} onSelect={onSelect} />
         ) : tab === "screener" ? (

@@ -33,5 +33,5 @@ use the editor.
 
 - Market data is fetched in the browser straight from Binance's public hosts through `src/lib/binance/http.ts` (throttle, budgets, backoff, status store); no server proxy, keys or accounts. Why: both hosts allow browser calls, and a proxy would hide the user's real connection state and region.
 - Every Binance call goes through `binanceGet`; never call `fetch` on a Binance URL elsewhere. Why: one place enforces rate budgets and records errors for the status bar.
-- Parsing and metric maths stay pure in `src/lib/binance/parse.ts`, `calc.ts` and `radar.ts` (momentum radar and signal history), with tests in `src/test/`. A missing or failed metric is `null` plus a reason and renders as N/A; never substitute sample values.
+- Parsing and metric maths stay pure in `src/lib/binance/parse.ts`, `calc.ts`, `radar.ts` (momentum radar and signal history) and `strength.ts` (altcoin strength comparison), with tests in `src/test/`. A missing or failed metric is `null` plus a reason and renders as N/A; never substitute sample values.
 - Canvas chart colours are hex constants in the chart component because the chart library cannot read oklch tokens; everything else uses tokens from `src/styles.css`.

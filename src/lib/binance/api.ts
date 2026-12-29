@@ -21,6 +21,7 @@ import {
   type WindowStats,
 } from "./calc";
 import { oiAccel, RADAR_KLINE_LIMIT, type RadarDeep, type RadarWindow } from "./radar";
+import { STRENGTH_BARS, STRENGTH_KLINE_LIMIT, type StrengthRaw } from "./strength";
 
 function parseWith<T>(venue: Venue, fn: (j: unknown) => T, json: unknown): T {
   try {
@@ -337,4 +338,59 @@ export async function fetchForwardKlines(symbol: string, startTime: number, sign
     { weight: 1, ...(signal ? { signal } : {}) },
   );
   return parseWith("futures", parseKlines, json);
+}
+
+// ---- Altcoin strength comparison ----
+
+export async function fetchStrengthKlines(symbol: string, signal?: AbortSignal): Promise<Kline[]> {
+  const json = await binanceGet(
+    "futures",
+    "/fapi/v1/klines",
+    { symbol, interval: "15m", limit: STRENGTH_KLINE_LIMIT },
+    { weight: 1, ...(signal ? { signal } : {}) },
+  );
+  return parseWith("futures", parseKlines, json);
+}
+
+/** Futures 15m candles, the matching spot candles and 4h of OI history for one contract. Failures become notes, never values. */
+export async function fetchStrengthRaw(symbol: string, fundingRate: number | null, signal?: AbortSignal): Promise<StrengthRaw> {
+  const sig = signal ? { signal } : {};
+  const raw: StrengthRaw = { symbol, fundingRate, fut: null, futNote: null, spot: null, spotNote: null, oi: null, oiNote: null };
+  const futTask = fetchStrengthKlines(symbol, signal)
+    .then((k) => {
+      raw.fut = k;
+    })
+    .catch((e: unknown) => {
+      if (isAbort(e)) throw e;
+      raw.futNote = errorText(e);
+    });
+  const oiTask = binanceGet(
+    "futures",
+    "/futures/data/openInterestHist",
+    { symbol, period: "15m", limit: STRENGTH_BARS + 1 },
+    { weight: 0, extraBucket: "futuresOiHist", ...sig },
+  )
+    .then((json) => {
+      raw.oi = parseWith("futures", parseOiHist, json);
+    })
+    .catch((e: unknown) => {
+      if (isAbort(e)) throw e;
+      raw.oiNote = errorText(e);
+    });
+  const spotTask = (async () => {
+    try {
+      const spotSymbol = spotSymbolFor(symbol, await getSpotSymbols(signal));
+      if (!spotSymbol) {
+        raw.spotNote = "No matching USDT spot pair on Binance";
+        return;
+      }
+      const json = await binanceGet("spot", "/api/v3/klines", { symbol: spotSymbol, interval: "15m", limit: STRENGTH_BARS + 1 }, { weight: 2, ...sig });
+      raw.spot = parseWith("spot", parseKlines, json);
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      raw.spotNote = e instanceof BinanceError && e.kind === "invalid_symbol" ? "No matching USDT spot pair on Binance" : errorText(e);
+    }
+  })();
+  await Promise.all([futTask, oiTask, spotTask]);
+  return raw;
 }
