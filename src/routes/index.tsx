@@ -1,3 +1,4 @@
+import { EarlyReversalPanel } from "@/components/terminal/EarlyReversalPanel";
 import { useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
@@ -19,6 +20,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { id: "movers", label: "Relative strength" },
   { id: "radar", label: "Momentum radar" },
+  { id: "reversal", label: "Early reversal" },
   { id: "screener", label: "Screener" },
   { id: "activity", label: "Activity watch" },
   { id: "chart", label: "Chart" },
@@ -62,7 +64,7 @@ function Index() {
       <header className="sticky top-0 z-20 border-b bg-background">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2 lg:flex">
           <h1 className="truncate font-mono text-lg font-semibold tracking-widest text-brand">
-            PNZ <span className="text-foreground">TERMINAL</span> <span className="text-xs text-primary">V2 PREVIEW</span>
+            PNZ <span className="text-foreground">TERMINAL</span> <span className="text-xs text-primary">V2.1 PREVIEW</span>
           </h1>
           <div className="flex shrink-0 items-center gap-3 lg:order-last lg:ml-auto">
             <div className="flex items-center gap-2">
@@ -128,6 +130,8 @@ function Index() {
           <MoversPanel rows={t.rows} btcChangePct={t.market.btcChangePct} onSelect={onSelect} />
         ) : tab === "radar" ? (
           <RadarPanel radar={radar} total={symbols.length} auto={t.auto} onSelect={onSelect} />
+        ) : tab === "reversal" ? (
+          <EarlyReversalPanel rows={t.rows} onSelect={onSelect} />
         ) : tab === "screener" ? (
           <ScreenerPanel rows={t.rows} tf={t.tfId} flowReady={t.flow !== null} onSelect={onSelect} />
         ) : tab === "activity" ? (
