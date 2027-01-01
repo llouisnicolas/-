@@ -1,5 +1,5 @@
 // Narrative radar: curated Binance spot baskets, not an exhaustive market index.
-const GROUPS = [
+export const GROUPS = [
   { name: "AI & Agents", symbols: ["FET","TAO","RENDER","VIRTUAL"], words: /\b(ai agents?|artificial intelligence|bittensor|fetch\.ai|render network|virtuals protocol)\b/i },
   { name: "RWA", symbols: ["ONDO","POLYX","PENDLE","CFG"], words: /\b(real.world assets?|tokeni[sz]ation|ondo|centrifuge|tokenized treasur(?:y|ies))\b/i },
   { name: "DePIN", symbols: ["HNT","IOTX","FIL","AR"], words: /\b(depin|decentralized physical infrastructure|helium network|filecoin|arweave|iotex)\b/i },
@@ -10,7 +10,7 @@ const GROUPS = [
 ];
 const HOUR = 3600000;
 const REFRESH = 15 * 60000;
-type Bar = { t: number; open: number; close: number; vol: number; delta: number };
+export type Bar = { t: number; open: number; close: number; vol: number; delta: number };
 type Headline = { title: string; url: string; time: number };
 const clamp = (x: number) => Math.max(0,Math.min(100,x));
 const mean = (xs: number[]) => xs.reduce((a,b)=>a+b,0)/xs.length;
@@ -40,12 +40,12 @@ async function headlines():Promise<Headline[]> {
     seen.add(url);return [{title,url,time}];
   });
 }
-function windowAt(b:Bar[],end:number,n:number) {
+export function windowAt(b:Bar[],end:number,n:number) {
   const window=b.filter(x=>x.t>end-n*HOUR&&x.t<=end);
   if(window.length!==n||window[0].t!==end-(n-1)*HOUR||window[n-1].t!==end||window.some((x,i)=>x.t!==window[0].t+i*HOUR))return null;
   return {ret:100*(window[n-1].close/window[0].open-1),vol:sum(window.map(x=>x.vol)),delta:sum(window.map(x=>x.delta))};
 }
-function point(group:typeof GROUPS[number], data:Map<string,Bar[]>, t:number) {
+export function point(group:typeof GROUPS[number], data:Map<string,Bar[]>, t:number) {
   const btc=windowAt(data.get("BTC")??[],t,4);
   const coins=group.symbols.flatMap(symbol=>{
     const b=data.get(symbol)??[], cur=windowAt(b,t,4),prev=windowAt(b,t-4*HOUR,4);
