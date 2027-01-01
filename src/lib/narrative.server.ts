@@ -10,13 +10,25 @@ export const GROUPS = [
 ];
 const HOUR = 3600000;
 const REFRESH = 15 * 60000;
+export const PERIODS = { "1D": { hours:24, step:1 }, "1W": { hours:168, step:4 }, "1M": { hours:720, step:24 } } as const;
+export type Period = keyof typeof PERIODS;
+export function historyTimes(last:number, period:Period) {
+  const {hours,step}=PERIODS[period];
+  return Array.from({length:hours/step+1},(_,i)=>last-(hours-i*step)*HOUR);
+}
+export function coinMetrics(symbol:string,data:Map<string,Bar[]>,last:number,period:Period) {
+  const n=PERIODS[period].hours;
+  const stats=windowAt(data.get(symbol)??[],last,n);
+  const btc=windowAt(data.get("BTC")??[],last,n);
+  return {symbol,ret:stats?.ret??null,delta:stats?.delta??null,volume:stats?.vol??null,relative:stats&&btc?stats.ret-btc.ret:null,hasRecentData:!!windowAt(data.get(symbol)??[],last,1)};
+}
 export type Bar = { t: number; open: number; close: number; vol: number; delta: number };
 type Headline = { title: string; url: string; time: number };
 const clamp = (x: number) => Math.max(0,Math.min(100,x));
 const mean = (xs: number[]) => xs.reduce((a,b)=>a+b,0)/xs.length;
 const sum = (xs: number[]) => xs.reduce((a,b)=>a+b,0);
 async function bars(symbol: string): Promise<Bar[]> {
-  const url = "https://data-api.binance.vision/api/v3/klines?symbol="+symbol+"USDT&interval=1h&limit=60";
+  const url = "https://data-api.binance.vision/api/v3/klines?symbol="+symbol+"USDT&interval=1h&limit=760";
   const res = await fetch(url,{signal:AbortSignal.timeout(12000)});
   if (!res.ok) throw new Error("Binance "+res.status);
   const raw: unknown = await res.json();
@@ -60,6 +72,27 @@ export function point(group:typeof GROUPS[number], data:Map<string,Bar[]>, t:num
   const day=coins.every(c=>c.day!==null)?sum(coins.map(c=>c.day!.delta)):null;
   return {time:t+HOUR,score:Math.round(score*10)/10,relative,breadth,relativeVolume,pressure,delta,day,coverage:coins.length,coins:coins.map(c=>({symbol:c.symbol,ret:c.ret,delta:c.delta}))};
 }
+// Protocol TVL is separate from exchange momentum, and not a net capital-flow measure.
+const PROTOCOLS:Record<string,string>={ONDO:"ondo-finance",PENDLE:"pendle",AAVE:"aave",UNI:"uniswap",CRV:"curve-finance",COMP:"compound-finance",MKR:"makerdao",CFG:"centrifuge"};
+type Fundamental={symbol:string;protocol:string;tvl:number;change1d:number|null;change7d:number|null;url:string};
+let fundamentalsCache:{at:number;items:Fundamental[]}|null=null;
+async function fundamentals():Promise<{items:Fundamental[];at:number|null;error:string|null}>{
+ if(fundamentalsCache&&Date.now()-fundamentalsCache.at<60*60000)return {...fundamentalsCache,error:null};
+ try{
+  const response=await fetch("https://api.llama.fi/protocols",{signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw Error("DefiLlama "+response.status);
+  const rows:unknown=await response.json();
+  if(!Array.isArray(rows))throw Error("Invalid DefiLlama response");
+  const items:Fundamental[]=Object.entries(PROTOCOLS).flatMap(([symbol,slug])=>{
+    const p=rows.find(x=>x?.slug===slug&&typeof x.tvl==="number"&&Number.isFinite(x.tvl)&&x.tvl>=0);
+    const metric=(n:unknown)=>typeof n==="number"&&Number.isFinite(n)?n:null;
+    return p?[{symbol,protocol:String(p.name),tvl:p.tvl,change1d:metric(p.change_1d),change7d:metric(p.change_7d),url:"https://defillama.com/protocol/"+slug}]:[];
+  });
+  if(!items.length)throw Error("No matching protocols in feed");
+  fundamentalsCache={at:Date.now(),items};
+  return {...fundamentalsCache,error:null};
+ }catch(e){return {items:fundamentalsCache?.items??[],at:fundamentalsCache?.at??null,error:e instanceof Error?e.message:"DefiLlama unavailable"};}
+}
 async function collect() {
   const symbols=[...new Set(["BTC",...GROUPS.flatMap(g=>g.symbols)])];
   const data=new Map<string,Bar[]>();
@@ -67,17 +100,30 @@ async function collect() {
   for(let i=0;i<symbols.length;i+=5) await Promise.allSettled(symbols.slice(i,i+5).map(async s=>{data.set(s,await bars(s));}));
   const last=data.get("BTC")?.at(-1)?.t;
   if(last===undefined||Date.now()-(last+HOUR)>2*HOUR)throw new Error("BTC spot candles missing or stale");
+  const fundamentalTask=fundamentals();
   let news:Headline[]|null=null,newsError:string|null=null;
   try{news=await headlines();}catch(e){newsError=e instanceof Error?e.message:"News unavailable";}
+  const fundamental=await fundamentalTask;
   const groups=GROUPS.map(g=>{
-    const history=Array.from({length:25},(_,i)=>point(g,data,last-(24-i)*HOUR)).filter((x):x is NonNullable<typeof x>=>x!==null);
-    const latest=history.find(x=>x.time===last+HOUR)??null, prior=history.find(x=>x.time===last-3*HOUR)??null;
+    const latest=point(g,data,last), prior=point(g,data,last-4*HOUR);
+    const histories=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,historyTimes(last,p).map(t=>{
+      const v=point(g,data,t);
+      return {time:t+HOUR,score:v?.score??null,coverage:v?.coverage??0};
+    })]));
+    const coinLists=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,g.symbols.map(s=>coinMetrics(s,data,last,p))]));
+    const history=histories["1D"];
+    const periodStats=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>{
+      const old=point(g,data,last-PERIODS[p].hours*HOUR);
+      const comparable=latest&&old&&latest.coins.length===old.coins.length&&latest.coins.every(c=>old.coins.some(k=>k.symbol===c.symbol));
+      const covered=coinLists[p].filter(c=>c.delta!==null);
+      return [p,{scoreChange:comparable?latest!.score-old!.score:null,delta:covered.length?sum(covered.map(c=>c.delta!)):null,coverage:covered.length}];
+    }));
     const change=latest&&prior&&latest.coverage===prior.coverage&&latest.coins.every(c=>prior.coins.some(p=>p.symbol===c.symbol))?latest.score-prior.score:null;
     const status=!latest||change===null?"Insufficient data":change>=10&&prior!.score<=55&&latest.pressure>0&&latest.breadth>=60&&latest.relative>0&&latest.relativeVolume>=1?"Early rotation":change<=-10?"Cooling":latest.score>=65?"Strong":"Watch";
     const matched=news?.filter(n=>g.words.test(n.title))??null;
-    return {name:g.name,total:g.symbols.length,history,latest,change,status,news:matched};
+    return {name:g.name,total:g.symbols.length,history,histories,coinLists,periodStats,latest,change,status,news:matched,fundamentals:fundamental.items.filter(x=>g.symbols.includes(x.symbol))};
   });
-  return {fetchedAt:Date.now(),candleEnd:last+HOUR,groups,newsError,newsCount:news?.length??null,redditStatus:"Not connected — authorized Reddit API access required."};
+  return {fetchedAt:Date.now(),candleEnd:last+HOUR,groups,fundamentalAt:fundamental.at,fundamentalError:fundamental.error,newsError,newsCount:news?.length??null,redditStatus:"Not connected — authorized Reddit API access required."};
 }
 type Snapshot=Awaited<ReturnType<typeof collect>>;
 let snapshot:Snapshot|null=null;

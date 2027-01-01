@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS, point, windowAt, type Bar } from "./narrative.server";
+import { GROUPS, point, windowAt, historyTimes, coinMetrics, type Bar } from "./narrative.server";
 const H=3600000;
 const end=60*H;
 function make(ret:number,delta:number,vol=100):Bar[]{
@@ -24,5 +24,20 @@ describe("narrative rotation",()=>{
   expect(point(g,positive,end)!.score).toBeGreaterThan(point(g,negative,end)!.score);
   expect(point(g,positive,end)!.breadth).toBe(100);
   expect(point(g,negative,end)!.delta).toBeLessThan(0);
+ });
+});
+
+describe("narrative period and directory",()=>{
+ it("returns real 24h, 7d and 30d history spans",()=>{
+  for(const [p,hours,count] of [["1D",24,25],["1W",168,43],["1M",720,31]] as const){const t=historyTimes(end,p);expect(t.length).toBe(count);expect(t.at(-1)).toBe(end);expect(t.at(0)).toBe(end-hours*H);}
+ });
+ it("keeps a missing coin in the directory without inventing metrics",()=>{
+  expect(coinMetrics("ONDO",new Map(),end,"1M")).toEqual({symbol:"ONDO",ret:null,delta:null,volume:null,relative:null,hasRecentData:false});
+ });
+ it("computes 30-day delta from complete hourly data and rejects incomplete history",()=>{
+  const bars:Bar[]=Array.from({length:720},(_,i)=>({t:(i+1)*H,open:100,close:101,vol:100,delta:10}));
+  const data=new Map([["ONDO",bars],["BTC",bars]]);
+  expect(coinMetrics("ONDO",data,720*H,"1M").delta).toBe(7200);
+  expect(coinMetrics("ONDO",data,719*H,"1M").delta).toBeNull();
  });
 });
