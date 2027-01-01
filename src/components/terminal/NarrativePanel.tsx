@@ -1,3 +1,4 @@
+import { NarrativeSources, type Sources } from "./NarrativeSources";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 type Headline={title:string;url:string;time:number};
@@ -7,7 +8,7 @@ type HistoryPoint={time:number;score:number|null;coverage:number};
 type Coin={symbol:string;ret:number|null;delta:number|null;volume:number|null;relative:number|null;hasRecentData:boolean};
 type Fundamental={symbol:string;protocol:string;tvl:number;change1d:number|null;change7d:number|null;url:string};
 type Group={name:string;total:number;history:HistoryPoint[];histories?:Record<Period,HistoryPoint[]>;coinLists?:Record<Period,Coin[]>;periodStats?:Record<Period,{scoreChange:number|null;delta:number|null;coverage:number}>;latest:Point|null;change:number|null;status:string;news:Headline[]|null;fundamentals?:Fundamental[]};
-type Snapshot={fetchedAt:number;candleEnd:number;groups:Group[];newsCount:number|null;newsError:string|null;redditStatus:string;fundamentalAt?:number|null;fundamentalError?:string|null};
+type Snapshot={fetchedAt:number;candleEnd:number;groups:Group[];newsCount:number|null;newsError:string|null;redditStatus:string;fundamentalAt?:number|null;fundamentalError?:string|null;sources?:Sources;marketError?:string|null};
 const COLORS=["#ef4444","#eab308","#22c55e","#38bdf8","#a78bfa","#fb923c","#f472b6"];
 const fmt=(n:number|null|undefined,d=1)=>n==null?"N/A":n.toFixed(d);
 const money=(n:number|null|undefined)=>n==null?"N/A":new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:2,signDisplay:"always"}).format(n)+" USDT";
@@ -53,6 +54,7 @@ export function NarrativePanel(){
       <h2 className="font-mono text-lg font-semibold text-brand">NARRATIVE INTELLIGENCE</h2>
       <p className="text-xs text-muted-foreground">Automatic 15-minute server collection · 1h closed candles · 4h rotation signal · rolling 24h news and spot delta · Taiwan time</p>
       {snap&&<p className="mt-2 text-xs">Last successful scan: {time(snap.fetchedAt)} · Candle end: {time(snap.candleEnd)} {Date.now()-snap.fetchedAt>30*60000?" · STALE":""}</p>}
+      {snap?.marketError&&<p role="alert" className="mt-2 text-sm text-warn">{snap.marketError}. Other feeds are independent.</p>}
       {error&&<p role="alert" className="mt-2 text-sm text-down">Scan issue: {error}. {snap?"Showing last successful data.":"No live data."}</p>}
     </div>
     {!snap?<p className="text-sm text-muted-foreground">{error?"Waiting for the next automatic attempt.":"Collecting live sector data…"}</p>:<>
@@ -104,6 +106,7 @@ export function NarrativePanel(){
         <p className="text-xs text-muted-foreground">{snap.fundamentalError?"Feed issue: "+snap.fundamentalError+" · ":""}{snap.fundamentalAt?"Fetched "+time(snap.fundamentalAt):"No verified data yet"} · Protocol USD TVL changes include price effects; not token inflows. Only mapped protocols.</p>
         {focus?.fundamentals?.length?<div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-left font-mono text-xs"><thead className="border-b"><tr>{["Coin / protocol","TVL USD","1D change","7D change"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{focus.fundamentals.map(f=><tr key={f.symbol} className="border-b"><td className="p-2"><a className="underline" href={f.url} target="_blank" rel="noreferrer">{f.symbol} / {f.protocol}</a></td><td className="p-2">{new Intl.NumberFormat("en-US",{notation:"compact",style:"currency",currency:"USD"}).format(f.tvl)}</td><td className="p-2">{fmt(f.change1d)}%</td><td className="p-2">{fmt(f.change7d)}%</td></tr>)}</tbody></table></div>:<p className="text-xs text-muted-foreground">N/A — no matched protocol TVL.</p>}
       </div>
+      <NarrativeSources sources={snap.sources} sector={focus?.name??"RWA"} period={period} protocols={focus?.fundamentals??[]}/>
       <p className="text-xs text-muted-foreground">Spot delta = aggressive buy quote volume minus aggressive sell quote volume, not actual capital deposits or net exchange flows. Curated Binance spot baskets only. Early rotation is a heuristic watch signal, not a pump prediction. No trades are placed.</p>
     </>}
   </section>;
