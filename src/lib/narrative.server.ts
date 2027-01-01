@@ -1,3 +1,4 @@
+import { externalSources } from "./narrative-sources.server";
 // Narrative radar: curated Binance spot baskets, not an exhaustive market index.
 export const GROUPS = [
   { name: "AI & Agents", symbols: ["FET","TAO","RENDER","VIRTUAL"], words: /\b(ai agents?|artificial intelligence|bittensor|fetch\.ai|render network|virtuals protocol)\b/i },
@@ -96,14 +97,17 @@ async function fundamentals():Promise<{items:Fundamental[];at:number|null;error:
 async function collect() {
   const symbols=[...new Set(["BTC",...GROUPS.flatMap(g=>g.symbols)])];
   const data=new Map<string,Bar[]>();
+  const sourceTask=externalSources(GROUPS);
+  const fundamentalTask=fundamentals();
+  const newsTask=headlines().then(items=>({items,error:null as string|null}),e=>({items:null,error:e instanceof Error?e.message:"News unavailable"}));
   // Limited concurrency and fixed basket; no extra requests from individual viewers.
   for(let i=0;i<symbols.length;i+=5) await Promise.allSettled(symbols.slice(i,i+5).map(async s=>{data.set(s,await bars(s));}));
-  const last=data.get("BTC")?.at(-1)?.t;
-  if(last===undefined||Date.now()-(last+HOUR)>2*HOUR)throw new Error("BTC spot candles missing or stale");
-  const fundamentalTask=fundamentals();
-  let news:Headline[]|null=null,newsError:string|null=null;
-  try{news=await headlines();}catch(e){newsError=e instanceof Error?e.message:"News unavailable";}
-  const fundamental=await fundamentalTask;
+  const observed=data.get("BTC")?.at(-1)?.t;
+  const marketError=observed===undefined||Date.now()-(observed+HOUR)>2*HOUR?"BTC spot candles missing or stale; market score unavailable":null;
+  const last=marketError?Math.floor(Date.now()/HOUR)*HOUR-HOUR:observed!;
+  if(marketError)data.clear();
+  const [fundamental,sources,newsResult]=await Promise.all([fundamentalTask,sourceTask,newsTask]);
+  const news=newsResult.items,newsError=newsResult.error;
   const groups=GROUPS.map(g=>{
     const latest=point(g,data,last), prior=point(g,data,last-4*HOUR);
     const histories=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,historyTimes(last,p).map(t=>{
@@ -123,7 +127,7 @@ async function collect() {
     const matched=news?.filter(n=>g.words.test(n.title))??null;
     return {name:g.name,total:g.symbols.length,history,histories,coinLists,periodStats,latest,change,status,news:matched,fundamentals:fundamental.items.filter(x=>g.symbols.includes(x.symbol))};
   });
-  return {fetchedAt:Date.now(),candleEnd:last+HOUR,groups,fundamentalAt:fundamental.at,fundamentalError:fundamental.error,newsError,newsCount:news?.length??null,redditStatus:"Not connected — authorized Reddit API access required."};
+  return {fetchedAt:Date.now(),candleEnd:last+HOUR,groups,sources,marketError,fundamentalAt:fundamental.at,fundamentalError:fundamental.error,newsError,newsCount:news?.length??null,redditStatus:sources.redditSample.detail};
 }
 type Snapshot=Awaited<ReturnType<typeof collect>>;
 let snapshot:Snapshot|null=null;
