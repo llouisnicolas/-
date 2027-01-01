@@ -1,3 +1,4 @@
+import { NarrativePanel } from "@/components/terminal/NarrativePanel";
 import { EarlyReversalPanel } from "@/components/terminal/EarlyReversalPanel";
 import { useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -18,6 +19,7 @@ import { TIMEFRAMES } from "@/lib/binance/calc";
 import { cn } from "@/lib/utils";
 
 const TABS = [
+  { id: "narrative", label: "Narrative intelligence" },
   { id: "movers", label: "Relative strength" },
   { id: "radar", label: "Momentum radar" },
   { id: "reversal", label: "Early reversal" },
@@ -64,7 +66,7 @@ function Index() {
       <header className="sticky top-0 z-20 border-b bg-background">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2 lg:flex">
           <h1 className="truncate font-mono text-lg font-semibold tracking-widest text-brand">
-            PNZ <span className="text-foreground">TERMINAL</span> <span className="text-xs text-primary">V2.1 PREVIEW</span>
+            PNZ <span className="text-foreground">TERMINAL</span> <span className="text-xs text-primary">V2.2 NARRATIVE PREVIEW</span>
           </h1>
           <div className="flex shrink-0 items-center gap-3 lg:order-last lg:ml-auto">
             <div className="flex items-center gap-2">
@@ -124,7 +126,9 @@ function Index() {
         {t.flowError && <Notice tone="warn">OI, volume and CVD scan failed: {t.flowError}</Notice>}
         {t.flow?.spotListError && <Notice tone="warn">Spot pair list unavailable, spot CVD shows N/A: {t.flow.spotListError}</Notice>}
 
-        {!t.market ? (
+        {tab === "narrative" ? (
+          <NarrativePanel />
+        ) : !t.market ? (
           !t.marketError && <p className="p-6 text-center text-sm text-muted-foreground">Loading live Binance futures data…</p>
         ) : tab === "movers" ? (
           <MoversPanel rows={t.rows} btcChangePct={t.market.btcChangePct} onSelect={onSelect} />
