@@ -1,7 +1,7 @@
 import {useState} from "react";
-import type {Feed,GeckoData,Fee,DuneMetric,Social} from "@/lib/narrative-sources.server";
+import type {Feed,GeckoData,Fee,DuneMetric,Social,CategoryMarket} from "@/lib/narrative-sources.server";
 type Period="1D"|"1W"|"1M";
-export type Sources={coingecko:Feed<GeckoData>;llamaFees:Feed<Fee[]>;duneMetrics:Feed<DuneMetric[]>;redditSample:Feed<Record<string,Social>>};
+export type Sources={coingecko:Feed<GeckoData>;llamaFees:Feed<Fee[]>;duneMetrics:Feed<DuneMetric[]>;redditSample:Feed<Record<string,Social>>;categoryMarkets?:Feed<Record<string,CategoryMarket>>};
 const fmt=(n:number|null|undefined)=>n==null?"N/A":new Intl.NumberFormat("en-US",{maximumFractionDigits:2,notation:"compact"}).format(n);
 const usd=(n:number|null|undefined)=>n==null?"N/A":"$"+fmt(n);
 const pct=(n:number|null|undefined)=>n==null?"N/A":n.toFixed(2)+"%";
@@ -21,7 +21,7 @@ export function NarrativeSources({sources,sector,period,protocols}:{sources:Sour
  const fees=protocols.map(p=>({...p,fee:sources?.llamaFees.data?.find(f=>f.slug===p.url.split("/").at(-1))}));
  return <section className="space-y-3">
   <div className="rounded border p-3"><h3 className="font-semibold text-brand">Data source health</h3><p className="mb-2 text-xs text-muted-foreground">Independent data feeds · hourly cache · unavailable sources never contribute invented values.</p><div className="grid gap-2 sm:grid-cols-2">
-   <SourceStatus name="CoinGecko · Market categories" feed={sources?.coingecko}/><SourceStatus name="DefiLlama · Protocol fees" feed={sources?.llamaFees}/><SourceStatus name="Dune · On-chain query" feed={sources?.duneMetrics}/><SourceStatus name="Reddit · Social sample" feed={sources?.redditSample}/>
+   <SourceStatus name="CoinGecko · Category market cap" feed={sources?.categoryMarkets}/><SourceStatus name="CoinGecko · Market categories" feed={sources?.coingecko}/><SourceStatus name="DefiLlama · Protocol fees" feed={sources?.llamaFees}/><SourceStatus name="Dune · On-chain query" feed={sources?.duneMetrics}/><SourceStatus name="Reddit · Social sample" feed={sources?.redditSample}/>
   </div></div>
   <div className="rounded border p-3"><h3 className="font-semibold">{sector} · Global coin directory</h3><p className="text-xs text-muted-foreground">CoinGecko category · {category?category.coins.length+" listed"+(category.capped?" (top 100 cap)":""):"N/A"} · period return {period}. Separate from Binance spot basket and scoring.</p>
   <div className="my-2 flex flex-wrap gap-2"><input className="min-w-0 flex-1 rounded border bg-background p-2 text-sm" aria-label="Search global coins" placeholder="Search symbol or name" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Sort global coins" value={sort} onChange={e=>setSort(e.target.value as typeof sort)} className="rounded border bg-background p-2 text-xs"><option value="cap">Market cap</option><option value="performance">{period} return</option><option value="volume">24h volume</option></select></div>

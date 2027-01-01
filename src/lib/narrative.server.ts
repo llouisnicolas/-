@@ -94,6 +94,25 @@ async function fundamentals():Promise<{items:Fundamental[];at:number|null;error:
   return {...fundamentalsCache,error:null};
  }catch(e){return {items:fundamentalsCache?.items??[],at:fundamentalsCache?.at??null,error:e instanceof Error?e.message:"DefiLlama unavailable"};}
 }
+// Fixed complete-history cohort for a retrospective equal-weight spot price basket.
+// Return is based on each constituent's price at the beginning of the window.
+export function priceHistory(group:typeof GROUPS[number],data:Map<string,Bar[]>,last:number,period:Period){
+ const {hours}=PERIODS[period];
+ const cohort=group.symbols.filter(s=>windowAt(data.get(s)??[],last,hours)!==null);
+ const sufficient=cohort.length>=Math.max(2,Math.ceil(group.symbols.length/2));
+ const start=last-hours*HOUR;
+ const history=historyTimes(last,period).map(t=>{
+  const n=(t-start)/HOUR;
+  const values=sufficient&&n>0?cohort.map(s=>windowAt(data.get(s)??[],t,n)?.ret??null):[];
+  const ret=!sufficient?null:n===0?0:values.every(v=>v!==null)?mean(values as number[]):null;
+  return {time:t+HOUR,ret};
+ });
+ const current=cohort.map(s=>windowAt(data.get(s)??[],last,hours)!);
+ const previous=cohort.map(s=>windowAt(data.get(s)??[],start,hours));
+ const prevVol=previous.every(v=>v!==null)?sum(previous.map(v=>v!.vol)):0;
+ const volumeChange=sufficient&&prevVol>0?100*(sum(current.map(v=>v.vol))/prevVol-1):null;
+ return {history,ret:history.at(-1)?.ret??null,coverage:cohort.length,volumeChange,volume:sufficient?sum(current.map(v=>v.vol)):null};
+}
 async function collect() {
   const symbols=[...new Set(["BTC",...GROUPS.flatMap(g=>g.symbols)])];
   const data=new Map<string,Bar[]>();
@@ -116,6 +135,7 @@ async function collect() {
     })]));
     const coinLists=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,g.symbols.map(s=>coinMetrics(s,data,last,p))]));
     const history=histories["1D"];
+    const priceHistories=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,priceHistory(g,data,last,p)]));
     const periodStats=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>{
       const old=point(g,data,last-PERIODS[p].hours*HOUR);
       const comparable=latest&&old&&latest.coins.length===old.coins.length&&latest.coins.every(c=>old.coins.some(k=>k.symbol===c.symbol));
@@ -125,7 +145,7 @@ async function collect() {
     const change=latest&&prior&&latest.coverage===prior.coverage&&latest.coins.every(c=>prior.coins.some(p=>p.symbol===c.symbol))?latest.score-prior.score:null;
     const status=!latest||change===null?"Insufficient data":change>=10&&prior!.score<=55&&latest.pressure>0&&latest.breadth>=60&&latest.relative>0&&latest.relativeVolume>=1?"Early rotation":change<=-10?"Cooling":latest.score>=65?"Strong":"Watch";
     const matched=news?.filter(n=>g.words.test(n.title))??null;
-    return {name:g.name,total:g.symbols.length,history,histories,coinLists,periodStats,latest,change,status,news:matched,fundamentals:fundamental.items.filter(x=>g.symbols.includes(x.symbol))};
+    return {name:g.name,total:g.symbols.length,history,histories,priceHistories,coinLists,periodStats,latest,change,status,news:matched,fundamentals:fundamental.items.filter(x=>g.symbols.includes(x.symbol))};
   });
   return {fetchedAt:Date.now(),candleEnd:last+HOUR,groups,sources,marketError,fundamentalAt:fundamental.at,fundamentalError:fundamental.error,newsError,newsCount:news?.length??null,redditStatus:sources.redditSample.detail};
 }
