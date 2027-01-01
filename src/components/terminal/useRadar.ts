@@ -58,7 +58,7 @@ function readStore(): Signal[] {
 
 /** Rotating scan of every listed contract, deeper OI/spot requests for anomalies, and the local signal history. */
 export function useRadar(symbols: string[], auto: boolean) {
-  const [winId, setWinIdState] = useState<RadarWindowId>("5m");
+  const [winId, setWinIdState] = useState<RadarWindowId>("15m");
   const [cfg, setCfg] = useState<RadarConfig>({ minRvol: 2, minScore: 50, minReclaimVol: 1.5 });
   const [entries, setEntries] = useState<Record<string, RadarEntry>>({});
   const [pass, setPass] = useState<{ completed: number; lastMs: number | null; lastAt: number | null }>({ completed: 0, lastMs: null, lastAt: null });
@@ -159,8 +159,8 @@ export function useRadar(symbols: string[], auto: boolean) {
         const wanted = scanned
           .filter((e) => e.m && e.deepFor === null)
           .map((e) => ({ e, ev: evaluate(e.m as RadarMetrics, null, c) }))
-          .filter((x) => ((x.e.m as RadarMetrics).rvol ?? 0) >= c.minRvol || x.ev.score >= c.minScore - 15)
-          .sort((a, b) => b.ev.score - a.ev.score);
+          .filter((x) => !!x.e.m?.burst || ((x.e.m as RadarMetrics).rvol ?? 0) >= c.minRvol || x.ev.score >= c.minScore - 15)
+          .sort((a,b)=>Number(!!b.e.m?.burst&&!b.e.m.burst.expanded)-Number(!!a.e.m?.burst&&!a.e.m.burst.expanded)||b.ev.score-a.ev.score);
         const room = Math.max(0, OI_CEILING - usedIn("futuresOiHist"));
         const take = wanted.slice(0, Math.min(RADAR_MAX_DEEP, room));
         for (const x of wanted.slice(take.length)) {
@@ -170,7 +170,7 @@ export function useRadar(symbols: string[], auto: boolean) {
         await Promise.all(
           take.map(async (x) => {
             const m = x.e.m as RadarMetrics;
-            x.e.deep = await fetchRadarDeep(x.e.symbol, win, m.candleClose, ctrl.signal);
+            x.e.deep = await fetchRadarDeep(x.e.symbol, win, m.candleClose, ctrl.signal, m.burst?.start);
             x.e.deepFor = m.candleClose;
           }),
         );

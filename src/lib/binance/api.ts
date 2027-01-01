@@ -1,3 +1,4 @@
+import {alignedOi} from "./burst";
 import { BinanceError, binanceGet, reportParseFailure, type Venue } from "./http";
 import {
   ParseError,
@@ -288,17 +289,19 @@ export async function fetchRadarKlines(symbol: string, win: RadarWindow, signal?
 }
 
 /** OI history and the matching spot candle, requested only for anomalies. Failures become notes, never values. */
-export async function fetchRadarDeep(symbol: string, win: RadarWindow, candleClose: number, signal?: AbortSignal): Promise<RadarDeep> {
+export async function fetchRadarDeep(symbol: string, win: RadarWindow, candleClose: number, signal?: AbortSignal, burstStart?:number): Promise<RadarDeep> {
   const sig = signal ? { signal } : {};
   const deep: RadarDeep = { oi: null, oiNote: null, spotCvdShare: null, spotNote: null, at: Date.now() };
   const oiTask = binanceGet(
     "futures",
     "/futures/data/openInterestHist",
-    { symbol, period: win.id, limit: 4 },
+    { symbol, period: win.id, limit: 8, endTime:candleClose+1 },
     { weight: 0, extraBucket: "futuresOiHist", ...sig },
   )
     .then((json) => {
-      const r = oiAccel(parseWith("futures", parseOiHist, json), win.ms);
+      const points=parseWith("futures", parseOiHist, json).filter(p=>p.t<=candleClose+1);
+      const r = oiAccel(points, win.ms);
+      if(burstStart!==undefined)deep.burstOi=alignedOi(points,burstStart,candleClose+1,win.ms);
       if (r) deep.oi = r;
       else deep.oiNote = "Binance returned fewer than 3 evenly spaced OI points";
     })
@@ -314,8 +317,14 @@ export async function fetchRadarDeep(symbol: string, win: RadarWindow, candleClo
         deep.spotNote = "No matching USDT spot pair on Binance";
         return;
       }
-      const json = await binanceGet("spot", "/api/v3/klines", { symbol: spotSymbol, interval: win.id, limit: 3 }, { weight: 2, ...sig });
-      const k = parseWith("spot", parseKlines, json).find((x) => x.closeTime === candleClose);
+      const json = await binanceGet("spot", "/api/v3/klines", { symbol: spotSymbol, interval: win.id, limit: 5, endTime:candleClose }, { weight: 2, ...sig });
+      const spotBars=parseWith("spot",parseKlines,json);
+      const k=spotBars.find(x=>x.closeTime===candleClose);
+      if(burstStart!==undefined){
+        const event=spotBars.filter(x=>x.openTime>=burstStart&&x.closeTime<=candleClose);
+        const vol=event.reduce((s,x)=>s+x.quoteVolume,0);
+        if(event.length===(candleClose+1-burstStart)/win.ms&&event[0]?.openTime===burstStart&&event.at(-1)?.closeTime===candleClose&&event.every((x,i)=>x.openTime===burstStart+i*win.ms)&&vol>0)deep.burstSpotCvd=event.reduce((s,x)=>s+2*x.takerBuyQuote-x.quoteVolume,0)/vol;
+      }
       if (!k) deep.spotNote = "Spot has no candle for the same period";
       else if (k.quoteVolume <= 0) deep.spotNote = "No spot volume in that candle";
       else deep.spotCvdShare = (2 * k.takerBuyQuote - k.quoteVolume) / k.quoteVolume;
