@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: pnz-terminal-v22
+    runtime: node
+    plan: free
+    branch: pnz-v2-narrative
+    buildCommand: bun install --frozen-lockfile && bun run build
+    startCommand: node .output/server/index.mjs
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: HOST
+        value: 0.0.0.0
