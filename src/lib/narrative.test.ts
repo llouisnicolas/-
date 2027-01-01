@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS, point, windowAt, historyTimes, coinMetrics, type Bar } from "./narrative.server";
+import { GROUPS, point, windowAt, historyTimes, coinMetrics, priceHistory, type Bar } from "./narrative.server";
 const H=3600000;
 const end=60*H;
 function make(ret:number,delta:number,vol=100):Bar[]{
@@ -39,5 +39,20 @@ describe("narrative period and directory",()=>{
   const data=new Map([["ONDO",bars],["BTC",bars]]);
   expect(coinMetrics("ONDO",data,720*H,"1M").delta).toBe(7200);
   expect(coinMetrics("ONDO",data,719*H,"1M").delta).toBeNull();
+ });
+});
+
+describe("separate price performance",()=>{
+ it("uses a fixed complete cohort and starts at zero",()=>{
+  const g=GROUPS[0];
+  const bars:Bar[]=Array.from({length:60},(_,i)=>({t:(i+1)*H,open:100,close:110,vol:100,delta:5}));
+  const data=new Map(g.symbols.map(s=>[s,bars] as [string,Bar[]]));
+  const p=priceHistory(g,data,end,"1D");
+  expect(p.history[0].ret).toBe(0);expect(p.ret).toBeCloseTo(10);
+  expect(p.coverage).toBe(g.symbols.length);expect(p.volumeChange).toBe(0);
+ });
+ it("does not substitute zero for a missing basket or insufficient volume history",()=>{
+  expect(priceHistory(GROUPS[0],new Map(),end,"1D").ret).toBeNull();
+  expect(priceHistory(GROUPS[0],new Map(),end,"1M").volumeChange).toBeNull();
  });
 });
