@@ -1,7 +1,7 @@
 name: Narrative checks
 on:
   push:
-    branches: [pnz-v2-narrative, pnz-narrative-periods, pnz-narrative-sources, pnz-narrative-filters]
+    branches: [pnz-v2-narrative, pnz-narrative-periods, pnz-narrative-sources, pnz-narrative-filters, pnz-narrative-performance]
   workflow_dispatch:
 permissions:
   contents: read
