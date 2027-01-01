@@ -1,4 +1,5 @@
 import "./lib/error-capture";
+import { narrativeResponse, startNarrativeCollector } from "./lib/narrative.server";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -50,6 +51,8 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      startNarrativeCollector();
+      if (new URL(request.url).pathname === "/api/pnz-narrative" && request.method === "GET") return await narrativeResponse();
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
