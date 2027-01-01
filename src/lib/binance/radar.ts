@@ -1,3 +1,4 @@
+import {volumeBurst,type Burst} from "./burst";
 import { fmtUsd } from "@/lib/format";
 import type { Kline, OiPoint } from "./parse";
 
@@ -25,6 +26,7 @@ export const RADAR_KLINE_LIMIT = 30;
 export const EXPANDED_MULT = 4;
 
 export interface RadarMetrics {
+  burst?:Burst|null;
   candleOpen: number;
   candleClose: number;
   /** Close of the last closed candle. */
@@ -86,6 +88,7 @@ export function radarMetrics(klines: Kline[], now: number): RadarResult {
   return {
     ok: true,
     m: {
+      burst:volumeBurst(closed,now),
       candleOpen: last.openTime,
       candleClose: last.closeTime,
       price: last.close,
@@ -131,6 +134,8 @@ export function oiAccel(points: OiPoint[], periodMs: number): OiAccel | null {
 
 /** Extra data requested only for anomalies. */
 export interface RadarDeep {
+  burstOi?:number|null;
+  burstSpotCvd?:number|null;
   oi: OiAccel | null;
   oiNote: string | null;
   spotCvdShare: number | null;
