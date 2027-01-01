@@ -10,13 +10,25 @@ export const GROUPS = [
 ];
 const HOUR = 3600000;
 const REFRESH = 15 * 60000;
+export const PERIODS = { "1D": { hours:24, step:1 }, "1W": { hours:168, step:4 }, "1M": { hours:720, step:24 } } as const;
+export type Period = keyof typeof PERIODS;
+export function historyTimes(last:number, period:Period) {
+  const {hours,step}=PERIODS[period];
+  return Array.from({length:hours/step+1},(_,i)=>last-(hours-i*step)*HOUR);
+}
+export function coinMetrics(symbol:string,data:Map<string,Bar[]>,last:number,period:Period) {
+  const n=PERIODS[period].hours;
+  const stats=windowAt(data.get(symbol)??[],last,n);
+  const btc=windowAt(data.get("BTC")??[],last,n);
+  return {symbol,ret:stats?.ret??null,delta:stats?.delta??null,volume:stats?.vol??null,relative:stats&&btc?stats.ret-btc.ret:null,hasRecentData:!!windowAt(data.get(symbol)??[],last,1)};
+}
 export type Bar = { t: number; open: number; close: number; vol: number; delta: number };
 type Headline = { title: string; url: string; time: number };
 const clamp = (x: number) => Math.max(0,Math.min(100,x));
 const mean = (xs: number[]) => xs.reduce((a,b)=>a+b,0)/xs.length;
 const sum = (xs: number[]) => xs.reduce((a,b)=>a+b,0);
 async function bars(symbol: string): Promise<Bar[]> {
-  const url = "https://data-api.binance.vision/api/v3/klines?symbol="+symbol+"USDT&interval=1h&limit=60";
+  const url = "https://data-api.binance.vision/api/v3/klines?symbol="+symbol+"USDT&interval=1h&limit=760";
   const res = await fetch(url,{signal:AbortSignal.timeout(12000)});
   if (!res.ok) throw new Error("Binance "+res.status);
   const raw: unknown = await res.json();
@@ -70,12 +82,17 @@ async function collect() {
   let news:Headline[]|null=null,newsError:string|null=null;
   try{news=await headlines();}catch(e){newsError=e instanceof Error?e.message:"News unavailable";}
   const groups=GROUPS.map(g=>{
-    const history=Array.from({length:25},(_,i)=>point(g,data,last-(24-i)*HOUR)).filter((x):x is NonNullable<typeof x>=>x!==null);
-    const latest=history.find(x=>x.time===last+HOUR)??null, prior=history.find(x=>x.time===last-3*HOUR)??null;
+    const latest=point(g,data,last), prior=point(g,data,last-4*HOUR);
+    const histories=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,historyTimes(last,p).map(t=>{
+      const v=point(g,data,t);
+      return {time:t+HOUR,score:v?.score??null,coverage:v?.coverage??0};
+    })]));
+    const coinLists=Object.fromEntries((Object.keys(PERIODS) as Period[]).map(p=>[p,g.symbols.map(s=>coinMetrics(s,data,last,p))]));
+    const history=histories["1D"];
     const change=latest&&prior&&latest.coverage===prior.coverage&&latest.coins.every(c=>prior.coins.some(p=>p.symbol===c.symbol))?latest.score-prior.score:null;
     const status=!latest||change===null?"Insufficient data":change>=10&&prior!.score<=55&&latest.pressure>0&&latest.breadth>=60&&latest.relative>0&&latest.relativeVolume>=1?"Early rotation":change<=-10?"Cooling":latest.score>=65?"Strong":"Watch";
     const matched=news?.filter(n=>g.words.test(n.title))??null;
-    return {name:g.name,total:g.symbols.length,history,latest,change,status,news:matched};
+    return {name:g.name,total:g.symbols.length,history,histories,coinLists,latest,change,status,news:matched};
   });
   return {fetchedAt:Date.now(),candleEnd:last+HOUR,groups,newsError,newsCount:news?.length??null,redditStatus:"Not connected — authorized Reddit API access required."};
 }
