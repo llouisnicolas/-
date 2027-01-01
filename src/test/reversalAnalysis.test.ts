@@ -5,7 +5,8 @@ import type { Kline } from "@/lib/binance/parse";
 function sample(tf: ReversalTimeframe): {bars: Kline[];now:number} {
  const step=intervalMs(tf);
  const bars=Array.from({length:100},(_,i)=>{
-  const close=i===99?51.2:100-i*.5;
+  // A declining but oscillating series produces a non-degenerate Stoch RSI.
+  const close=i===99?100-98*.5+3*Math.sin(98/4)+.15:100-i*.5+3*Math.sin(i/4);
   return {openTime:i*step,closeTime:(i+1)*step-1,open:close,high:close+.1,low:close-.1,close,quoteVolume:1000,takerBuyQuote:500};
  });
  return {bars,now:99*step+step/2};
