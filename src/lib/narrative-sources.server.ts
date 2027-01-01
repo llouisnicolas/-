@@ -13,6 +13,26 @@ async function json(url:string,init?:RequestInit):Promise<any>{
 }
 const message=(e:unknown)=>e instanceof Error?e.message:"Request failed";
 const categories:Record<string,string[]>={"AI & Agents":["artificial-intelligence","ai-agents"],RWA:["real-world-assets-rwa"],DePIN:["depin"],DeFi:["decentralized-finance-defi"],"Layer 2":["layer-2"],Meme:["meme-token"],Privacy:["privacy-coins"]};
+export type CategoryMarket={id:string;name:string;cap:number|null;capChange24h:number|null;volume24h:number|null;updated:string|null};
+export function parseCategoryMarket(rows:unknown):Record<string,CategoryMarket>{
+ if(!Array.isArray(rows))throw Error("Invalid category market feed");
+ const out:Record<string,CategoryMarket>={};
+ for(const [sector,ids] of Object.entries(categories)){
+  const r=ids.map(id=>rows.find(x=>x?.id===id)).find(Boolean);
+  if(r&&typeof r.name==="string")out[sector]={id:r.id,name:r.name,cap:numberOrNull(r.market_cap),capChange24h:numberOrNull(r.market_cap_change_24h),volume24h:numberOrNull(r.volume_24h),updated:typeof r.updated_at==="string"?r.updated_at:null};
+ }
+ return out;
+}
+async function categoryMarket():Promise<Feed<Record<string,CategoryMarket>>>{
+ const key=process.env.COINGECKO_DEMO_API_KEY;
+ const headers:Record<string,string>={Accept:"application/json"};
+ if(key)headers["x-cg-demo-api-key"]=key;
+ try{
+  const data=parseCategoryMarket(await json("https://api.coingecko.com/api/v3/coins/categories",{headers}));
+  if(!Object.keys(data).length)throw Error("No matched category market data");
+  return ok(data,"Official category market cap, 24h cap change and 24h trading volume; not price index return");
+ }catch(e){return unavailable(message(e)+(key?"":"; demo API key may be required"));}
+}
 export type GeckoCoin={id:string;symbol:string;name:string;price:number|null;cap:number|null;volume:number|null;change1d:number|null;change7d:number|null;change30d:number|null;updated:string|null};
 type GeckoSector={category:string;coins:GeckoCoin[];capped:boolean};
 export type GeckoData=Record<string,GeckoSector>;
@@ -98,8 +118,8 @@ async function reddit(groups:{name:string;words:RegExp}[]):Promise<Feed<Record<s
 }
 let cache:{at:number;data:Awaited<ReturnType<typeof fetchSources>>}|null=null;
 async function fetchSources(groups:{name:string;words:RegExp}[]){
- const [coingecko,llamaFees,duneMetrics,redditSample]=await Promise.all([gecko(),fees(),dune(),reddit(groups)]);
- return {coingecko,llamaFees,duneMetrics,redditSample};
+ const [coingecko,llamaFees,duneMetrics,redditSample,categoryMarkets]=await Promise.all([gecko(),fees(),dune(),reddit(groups),categoryMarket()]);
+ return {coingecko,llamaFees,duneMetrics,redditSample,categoryMarkets};
 }
 export async function externalSources(groups:{name:string;words:RegExp}[]){
  if(cache&&Date.now()-cache.at<HOUR)return cache.data;
