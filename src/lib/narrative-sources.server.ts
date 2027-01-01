@@ -34,7 +34,16 @@ async function categoryMarket():Promise<Feed<Record<string,CategoryMarket>>>{
  }catch(e){return unavailable(message(e)+(key?"":"; demo API key may be required"));}
 }
 export type GeckoCoin={id:string;symbol:string;name:string;price:number|null;cap:number|null;volume:number|null;change1d:number|null;change7d:number|null;change30d:number|null;updated:string|null};
-type GeckoSector={category:string;coins:GeckoCoin[];capped:boolean};
+export type SampleReturn={ret:number|null;coverage:number;total:number};
+export function sampleReturns(coins:GeckoCoin[]){
+ const periods={ "1D":"change1d","1W":"change7d","1M":"change30d" } as const;
+ return Object.fromEntries(Object.entries(periods).map(([period,key])=>{
+  const values=coins.flatMap(c=>c[key]===null?[]:[c[key]!]);
+  const sufficient=values.length>=2&&values.length>=Math.ceil(coins.length*.8);
+  return [period,{ret:sufficient?values.reduce((a,b)=>a+b,0)/values.length:null,coverage:values.length,total:coins.length}];
+ }));
+}
+type GeckoSector={category:string;coins:GeckoCoin[];capped:boolean;sampleReturns:Record<string,SampleReturn>};
 export type GeckoData=Record<string,GeckoSector>;
 export function parseGecko(rows:unknown):GeckoCoin[]{
  if(!Array.isArray(rows))throw Error("Unexpected CoinGecko response");
@@ -61,7 +70,7 @@ async function gecko():Promise<Feed<GeckoData>>{
    try{
     const q=new URLSearchParams({vs_currency:"usd",category:id,order:"market_cap_desc",per_page:"100",page:"1",sparkline:"false",price_change_percentage:"24h,7d,30d"});
     const coins=parseGecko(await json("https://api.coingecko.com/api/v3/coins/markets?"+q,{headers}));
-    data[name]={category:id,coins,capped:coins.length>=100};
+    data[name]={category:id,coins,capped:coins.length>=100,sampleReturns:sampleReturns(coins)};
    }catch{failed++;}
   }
   if(!Object.keys(data).length)throw Error("No category data returned; check API access");
