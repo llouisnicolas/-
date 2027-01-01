@@ -1,3 +1,4 @@
+import { VolumeBurstPanel } from "@/components/terminal/VolumeBurstPanel";
 import { NarrativePanel } from "@/components/terminal/NarrativePanel";
 import { EarlyReversalPanel } from "@/components/terminal/EarlyReversalPanel";
 import { useMemo } from "react";
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { id: "narrative", label: "Narrative intelligence" },
   { id: "movers", label: "Relative strength" },
+  { id: "burst", label: "Early volume burst" },
   { id: "radar", label: "Momentum radar" },
   { id: "reversal", label: "Early reversal" },
   { id: "screener", label: "Screener" },
@@ -132,6 +134,8 @@ function Index() {
           !t.marketError && <p className="p-6 text-center text-sm text-muted-foreground">Loading live Binance futures data…</p>
         ) : tab === "movers" ? (
           <MoversPanel rows={t.rows} btcChangePct={t.market.btcChangePct} onSelect={onSelect} />
+        ) : tab === "burst" ? (
+          <VolumeBurstPanel radar={radar} total={symbols.length} auto={t.auto} onSelect={onSelect} />
         ) : tab === "radar" ? (
           <RadarPanel radar={radar} total={symbols.length} auto={t.auto} onSelect={onSelect} />
         ) : tab === "reversal" ? (
