@@ -7,7 +7,8 @@ type Period="1D"|"1W"|"1M";
 type HistoryPoint={time:number;score:number|null;coverage:number};
 type Coin={symbol:string;ret:number|null;delta:number|null;volume:number|null;relative:number|null;hasRecentData:boolean};
 type Fundamental={symbol:string;protocol:string;tvl:number;change1d:number|null;change7d:number|null;url:string};
-type Group={name:string;total:number;history:HistoryPoint[];histories?:Record<Period,HistoryPoint[]>;coinLists?:Record<Period,Coin[]>;periodStats?:Record<Period,{scoreChange:number|null;delta:number|null;coverage:number}>;latest:Point|null;change:number|null;status:string;news:Headline[]|null;fundamentals?:Fundamental[]};
+type PricePerformance={history:{time:number;ret:number|null}[];ret:number|null;coverage:number;volumeChange:number|null;volume:number|null};
+type Group={priceHistories?:Record<Period,PricePerformance>;name:string;total:number;history:HistoryPoint[];histories?:Record<Period,HistoryPoint[]>;coinLists?:Record<Period,Coin[]>;periodStats?:Record<Period,{scoreChange:number|null;delta:number|null;coverage:number}>;latest:Point|null;change:number|null;status:string;news:Headline[]|null;fundamentals?:Fundamental[]};
 type Snapshot={fetchedAt:number;candleEnd:number;groups:Group[];newsCount:number|null;newsError:string|null;redditStatus:string;fundamentalAt?:number|null;fundamentalError?:string|null;sources?:Sources;marketError?:string|null};
 const COLORS=["#ef4444","#eab308","#22c55e","#38bdf8","#a78bfa","#fb923c","#f472b6"];
 const fmt=(n:number|null|undefined,d=1)=>n==null?"N/A":n.toFixed(d);
@@ -32,6 +33,7 @@ export function NarrativePanel(){
   },[hidden,filtersReady]);
   const toggleNarrative=(name:string)=>setHidden(prev=>prev.includes(name)?prev.filter(x=>x!==name):[...prev,name]);
   const [period,setPeriod]=useState<Period>("1D");
+  const [metric,setMetric]=useState<"price"|"momentum">("price");
   const [coinSearch,setCoinSearch]=useState("");
   useEffect(()=>{
     let alive=true,busy=false;
@@ -52,15 +54,16 @@ export function NarrativePanel(){
     const id=setInterval(()=>void load(),60000);
     return()=>{alive=false;ctrl?.abort();clearInterval(id);};
   },[]);
-  const groups=useMemo(()=>[...(snap?.groups??[])].sort((a,b)=>(b.periodStats?.[period].scoreChange??-Infinity)-(a.periodStats?.[period].scoreChange??-Infinity)),[snap,period]);
+  const groups=useMemo(()=>[...(snap?.groups??[])].sort((a,b)=>metric==="price"?(b.priceHistories?.[period].ret??-Infinity)-(a.priceHistories?.[period].ret??-Infinity):(b.periodStats?.[period].scoreChange??-Infinity)-(a.periodStats?.[period].scoreChange??-Infinity)),[snap,period,metric]);
   const chart=useMemo(()=>{
     if(!snap)return [];
     const map=new Map<number,Record<string,number|null>>();
-    for(const g of snap.groups)for(const p of (g.histories?.[period]??(period==="1D"?g.history:[]))){
-      const row=map.get(p.time)??{time:p.time};row[g.name]=p.score;map.set(p.time,row);
+    for(const g of snap.groups){
+      const points=metric==="price"?(g.priceHistories?.[period].history??[]).map(p=>({time:p.time,value:p.ret})):(g.histories?.[period]??(period==="1D"?g.history:[])).map(p=>({time:p.time,value:p.score}));
+      for(const p of points){const row=map.get(p.time)??{time:p.time};row[g.name]=p.value;map.set(p.time,row);}
     }
     return [...map.values()].sort((a,b)=>a.time-b.time);
-  },[snap,period]);
+  },[snap,period,metric]);
   const visibleGroups=groups.filter(g=>!hidden.includes(g.name));
   const focus=visibleGroups.find(g=>g.name===selected)??visibleGroups[0];
   const coins=[...(focus?.coinLists?.[period]??[])].filter(c=>c.symbol.toLowerCase().includes(coinSearch.toLowerCase())).sort((a,b)=>(b.relative??-Infinity)-(a.relative??-Infinity));
@@ -74,7 +77,11 @@ export function NarrativePanel(){
     </div>
     {!snap?<p className="text-sm text-muted-foreground">{error?"Waiting for the next automatic attempt.":"Collecting live sector data…"}</p>:<>
       <div className="rounded-md border p-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Narrative rotation · {period} · momentum (0–100)</h3><div role="group" aria-label="Chart history period" className="flex gap-1">{(["1D","1W","1M"] as const).map(p=><button key={p} aria-pressed={period===p} className={"rounded border px-3 py-1 text-xs "+(period===p?"border-brand text-brand font-semibold":"text-muted-foreground")} onClick={()=>setPeriod(p)}>{p}</button>)}</div></div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{metric==="price"?"Spot basket price performance (%)":"PNZ momentum score (0–100)"} · {period}</h3><div role="group" aria-label="Chart history period" className="flex gap-1">{(["1D","1W","1M"] as const).map(p=><button key={p} aria-pressed={period===p} className={"rounded border px-3 py-1 text-xs "+(period===p?"border-brand text-brand font-semibold":"text-muted-foreground")} onClick={()=>setPeriod(p)}>{p}</button>)}</div></div>
+        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Chart metric">
+          {(["price","momentum"] as const).map(m=><button key={m} type="button" aria-pressed={metric===m} className={"rounded border px-3 py-1 text-xs "+(metric===m?"border-brand text-brand font-bold":"text-muted-foreground")} onClick={()=>setMetric(m)}>{m==="price"?"Price performance %":"Momentum score"}</button>)}
+        </div>
+        <p className="mb-2 text-xs text-muted-foreground">{metric==="price"?"Equal-weight tracked Binance spot basket. Not the full CoinGecko category; starts at 0% at the beginning of each period.":"4h composite momentum score, not a price return or net capital inflow."}</p>
         <fieldset className="mb-3 rounded-md border p-2">
           <legend className="px-1 text-xs font-semibold">Visible narratives · {visibleGroups.length}/{groups.length}</legend>
           <div className="mb-2 flex flex-wrap gap-2 text-xs">
@@ -91,15 +98,31 @@ export function NarrativePanel(){
             <LineChart data={chart} margin={{top:8,right:12,left:-16,bottom:4}}>
               <CartesianGrid stroke="#444" strokeDasharray="3 3"/>
               <XAxis dataKey="time" tickFormatter={(n:number)=>period==="1D"?new Date(n).toLocaleTimeString("en-GB",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit"}):new Date(n).toLocaleDateString("en-GB",{timeZone:"Asia/Taipei",day:"2-digit",month:"short"})} tick={{fill:"#aaa",fontSize:10}} minTickGap={30}/>
-              <YAxis domain={[0,100]} tick={{fill:"#aaa",fontSize:10}}/>
-              <Tooltip labelFormatter={v=>time(Number(v))} contentStyle={{background:"#111",border:"1px solid #444",color:"#fff"}}/>
+              <YAxis domain={metric==="momentum"?[0,100]:["auto","auto"]} tickFormatter={n=>metric==="price"?Number(n).toFixed(1)+"%":String(n)} tick={{fill:"#aaa",fontSize:10}}/>
+              <Tooltip formatter={v=>Number(v).toFixed(2)+(metric==="price"?"%":" pts")} labelFormatter={v=>time(Number(v))} contentStyle={{background:"#111",border:"1px solid #444",color:"#fff"}}/>
               {snap.groups.map((g,i)=><Line key={g.name} dataKey={g.name} stroke={COLORS[i%COLORS.length]} strokeWidth={focus?.name===g.name?3:1.8} dot={false} connectNulls={false} hide={hidden.includes(g.name)}/>)}
             </LineChart>
           </ResponsiveContainer>
         </div>}
-        <p className="mt-2 text-xs text-muted-foreground">Historical chart shows the same 4h momentum score sampled over 24h, 7d or 30d (1h, 4h or 24h steps). Binance spot only; not on-chain or Kaito mindshare. Missing points remain gaps; basket coverage may vary.</p>
+        <p className="mt-2 text-xs text-muted-foreground">{metric==="price"?"Same complete-history coin cohort throughout each selected period. 1D, 1W and 1M may have different cohorts. Missing data remains N/A.":"Historical chart shows the same 4h momentum score sampled over 24h, 7d or 30d. Binance spot only; coverage can vary."}</p>
+      </div>
+      <div className="rounded-md border p-3">
+        <h3 className="font-semibold">Market performance vs momentum</h3>
+        <p className="text-xs text-muted-foreground">Binance basket price returns and matched CoinGecko category totals are independent. Market cap change is not price return or actual capital inflow. CoinGecko category totals are 24h regardless of selected chart period.</p>
+        <div className="mt-2 overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-xs font-mono">
+          <thead className="border-b text-muted-foreground"><tr>{["Narrative",period+" basket return","PNZ score","Interpretation","Basket volume Δ "+period,"Basket coverage","CoinGecko category","Category cap USD","Cap Δ 24h","Volume USD 24h","Source time"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
+          <tbody>{visibleGroups.map(g=>{
+            const p=g.priceHistories?.[period],cg=snap.sources?.categoryMarkets?.data?.[g.name],ret=p?.ret,score=g.latest?.score;
+            const note=ret==null||score==null?"Insufficient data":ret<=0&&score>=65?"High score / price not up":ret>0&&score>=65?"Positive return / high score":ret>0?"Positive return":"Non-positive return";
+            const usd=(n:number|null|undefined)=>n==null?"N/A":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",notation:"compact"}).format(n);
+            const pct=(n:number|null|undefined)=>n==null?"N/A":fmt(n,2)+"%";
+            return <tr key={g.name} className="border-b"><td className="p-2"><button onClick={()=>setSelected(g.name)} className="text-brand font-semibold">{g.name}</button></td><td className={"p-2 "+(ret==null?"":ret>0?"text-up":ret<0?"text-down":"")}>{pct(ret)}</td><td className="p-2">{fmt(score)}</td><td className="p-2">{note}</td><td className="p-2">{pct(p?.volumeChange)}</td><td className="p-2">{p?.coverage??0}/{g.total}</td><td className="p-2">{cg?<a className="underline" href={"https://www.coingecko.com/en/categories/"+cg.id} target="_blank" rel="noreferrer">{cg.name}</a>:"N/A"}</td><td className="p-2">{usd(cg?.cap)}</td><td className="p-2">{pct(cg?.capChange24h)}</td><td className="p-2">{usd(cg?.volume24h)}</td><td className="p-2">{cg?.updated&&Number.isFinite(Date.parse(cg.updated))?time(Date.parse(cg.updated)):"N/A"}</td></tr>;
+          })}</tbody>
+        </table></div>
+        <p className="mt-2 text-xs text-muted-foreground">Volume change compares equal-length periods for the same coins. 30-day change requires 60 days of candles and is currently N/A. Category feed: {snap.sources?.categoryMarkets?.detail??"No response"}.</p>
       </div>
       <div className="overflow-x-auto rounded-md border">
+        <p className="p-2 font-semibold text-sm">PNZ momentum diagnostics · not price performance</p>
         <table className="w-full whitespace-nowrap text-left font-mono text-xs">
           <thead className="border-b text-muted-foreground"><tr>{["Narrative","Score",period+" Δ score","Early rotation (4h)",period+" spot delta","Period coverage","RS vs BTC (4h)","Relative vol.","Breadth","Coverage","News 24h"].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead>
           <tbody>{visibleGroups.map(g=><tr key={g.name} className="border-b hover:bg-muted/30">
