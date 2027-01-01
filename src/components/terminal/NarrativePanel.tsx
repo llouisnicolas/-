@@ -17,6 +17,20 @@ export function NarrativePanel(){
   const [snap,setSnap]=useState<Snapshot|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [selected,setSelected]=useState<string|null>(null);
+  const [hidden,setHidden]=useState<string[]>([]);
+  const [filtersReady,setFiltersReady]=useState(false);
+  useEffect(()=>{
+    try {
+      const raw:unknown=JSON.parse(window.localStorage.getItem("pnz:narrative:hidden:v1")??"[]");
+      if(Array.isArray(raw))setHidden(raw.filter((x):x is string=>typeof x==="string"));
+    } catch { /* Use default visibility when storage is unavailable. */ }
+    setFiltersReady(true);
+  },[]);
+  useEffect(()=>{
+    if(!filtersReady)return;
+    try { window.localStorage.setItem("pnz:narrative:hidden:v1",JSON.stringify(hidden)); } catch { /* Filters still work for this session. */ }
+  },[hidden,filtersReady]);
+  const toggleNarrative=(name:string)=>setHidden(prev=>prev.includes(name)?prev.filter(x=>x!==name):[...prev,name]);
   const [period,setPeriod]=useState<Period>("1D");
   const [coinSearch,setCoinSearch]=useState("");
   useEffect(()=>{
@@ -47,7 +61,8 @@ export function NarrativePanel(){
     }
     return [...map.values()].sort((a,b)=>a.time-b.time);
   },[snap,period]);
-  const focus=groups.find(g=>g.name===selected)??groups[0];
+  const visibleGroups=groups.filter(g=>!hidden.includes(g.name));
+  const focus=visibleGroups.find(g=>g.name===selected)??visibleGroups[0];
   const coins=[...(focus?.coinLists?.[period]??[])].filter(c=>c.symbol.toLowerCase().includes(coinSearch.toLowerCase())).sort((a,b)=>(b.relative??-Infinity)-(a.relative??-Infinity));
   return <section className="space-y-4">
     <div className="rounded-md border p-3">
@@ -60,39 +75,47 @@ export function NarrativePanel(){
     {!snap?<p className="text-sm text-muted-foreground">{error?"Waiting for the next automatic attempt.":"Collecting live sector data…"}</p>:<>
       <div className="rounded-md border p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Narrative rotation · {period} · momentum (0–100)</h3><div role="group" aria-label="Chart history period" className="flex gap-1">{(["1D","1W","1M"] as const).map(p=><button key={p} aria-pressed={period===p} className={"rounded border px-3 py-1 text-xs "+(period===p?"border-brand text-brand font-semibold":"text-muted-foreground")} onClick={()=>setPeriod(p)}>{p}</button>)}</div></div>
-        <div className="h-72 w-full">
+        <fieldset className="mb-3 rounded-md border p-2">
+          <legend className="px-1 text-xs font-semibold">Visible narratives · {visibleGroups.length}/{groups.length}</legend>
+          <div className="mb-2 flex flex-wrap gap-2 text-xs">
+            <button type="button" className="rounded border px-2 py-1" onClick={()=>setHidden([])}>Select all</button>
+            <button type="button" className="rounded border px-2 py-1" onClick={()=>setHidden(snap.groups.map(g=>g.name))}>Clear all</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {snap.groups.map((g,i)=><label key={g.name} className={"flex cursor-pointer items-center gap-2 rounded border px-2 py-1.5 text-xs "+(hidden.includes(g.name)?"opacity-60":"")}><input type="checkbox" className="size-4 accent-primary" checked={!hidden.includes(g.name)} onChange={()=>toggleNarrative(g.name)}/><span aria-hidden="true" className="size-2 rounded-full" style={{backgroundColor:COLORS[i%COLORS.length]}}/>{g.name}</label>)}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">Uncheck to hide from chart and rankings. Saved in this browser; underlying data stays intact.</p>
+        </fieldset>
+        {visibleGroups.length===0?<div className="flex h-72 items-center justify-center text-sm text-muted-foreground">Select at least one narrative to display the chart.</div>:<div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chart} margin={{top:8,right:12,left:-16,bottom:4}}>
               <CartesianGrid stroke="#444" strokeDasharray="3 3"/>
               <XAxis dataKey="time" tickFormatter={(n:number)=>period==="1D"?new Date(n).toLocaleTimeString("en-GB",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit"}):new Date(n).toLocaleDateString("en-GB",{timeZone:"Asia/Taipei",day:"2-digit",month:"short"})} tick={{fill:"#aaa",fontSize:10}} minTickGap={30}/>
               <YAxis domain={[0,100]} tick={{fill:"#aaa",fontSize:10}}/>
               <Tooltip labelFormatter={v=>time(Number(v))} contentStyle={{background:"#111",border:"1px solid #444",color:"#fff"}}/>
-              {snap.groups.map((g,i)=><Line key={g.name} dataKey={g.name} stroke={COLORS[i%COLORS.length]} strokeWidth={selected===g.name?3:1.8} dot={false} connectNulls={false} hide={selected!==null&&selected!==g.name}/>)}
+              {snap.groups.map((g,i)=><Line key={g.name} dataKey={g.name} stroke={COLORS[i%COLORS.length]} strokeWidth={focus?.name===g.name?3:1.8} dot={false} connectNulls={false} hide={hidden.includes(g.name)}/>)}
             </LineChart>
           </ResponsiveContainer>
-        </div>
-        <div className="flex flex-wrap gap-2 text-xs">
-          <button className="rounded border px-2 py-1" onClick={()=>setSelected(null)}>All</button>
-          {snap.groups.map((g,i)=><button key={g.name} className="rounded border px-2 py-1" style={{color:COLORS[i%COLORS.length]}} onClick={()=>setSelected(g.name)}>{g.name}</button>)}
-        </div>
+        </div>}
         <p className="mt-2 text-xs text-muted-foreground">Historical chart shows the same 4h momentum score sampled over 24h, 7d or 30d (1h, 4h or 24h steps). Binance spot only; not on-chain or Kaito mindshare. Missing points remain gaps; basket coverage may vary.</p>
       </div>
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full whitespace-nowrap text-left font-mono text-xs">
           <thead className="border-b text-muted-foreground"><tr>{["Narrative","Score",period+" Δ score","Early rotation (4h)",period+" spot delta","Period coverage","RS vs BTC (4h)","Relative vol.","Breadth","Coverage","News 24h"].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead>
-          <tbody>{groups.map(g=><tr key={g.name} className="border-b hover:bg-muted/30">
-            <td className="p-2"><button className="font-semibold text-brand" onClick={()=>setSelected(g.name)}>{g.name}</button></td>
+          <tbody>{visibleGroups.map(g=><tr key={g.name} className="border-b hover:bg-muted/30">
+            <td className="p-2"><button aria-pressed={focus?.name===g.name} className={"font-semibold text-brand "+(focus?.name===g.name?"underline":"")} onClick={()=>setSelected(g.name)}>{g.name}</button></td>
             <td className="p-2">{fmt(g.latest?.score)}</td><td className="p-2">{fmt(g.periodStats?.[period].scoreChange)}</td>
             <td className={g.status==="Early rotation"?"p-2 font-bold text-up":"p-2"}>{g.status}</td>
             <td className="p-2">{money(g.periodStats?.[period].delta)}</td><td className="p-2">{g.periodStats?.[period].coverage??0}/{g.total}</td>
             <td className="p-2">{fmt(g.latest?.relative)} pp</td><td className="p-2">{fmt(g.latest?.relativeVolume)}x</td>
             <td className="p-2">{fmt(g.latest?.breadth,0)}%</td><td className="p-2">{g.latest?.coverage??0}/{g.total}</td>
             <td className="p-2">{g.news?.length??"N/A"}</td>
-          </tr>)}</tbody>
+          </tr>)}{visibleGroups.length===0&&<tr><td colSpan={11} className="p-4 text-center text-muted-foreground">No narratives selected.</td></tr>}</tbody>
         </table>
       </div>
+      {focus&&<>
       <div className="rounded-md border p-3">
-        <h3 className="font-semibold">{focus?.name??"Narrative"} · CoinDesk catalysts</h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{focus.name} · CoinDesk catalysts</h3><label className="flex items-center gap-2 text-xs">Inspect narrative<select aria-label="Inspect narrative" className="rounded border bg-background p-1" value={focus.name} onChange={e=>setSelected(e.target.value)}>{visibleGroups.map(g=><option key={g.name} value={g.name}>{g.name}</option>)}</select></label></div>
         <p className="text-xs text-muted-foreground">Headlines matched by sector keywords; not verified bullish sentiment or fundamental valuation. {snap.newsError?"RSS unavailable: "+snap.newsError:"RSS headlines within 24h: "+snap.newsCount} · Reddit: {snap.redditStatus}</p>
         {focus?.news?.length?<ul className="mt-2 space-y-2 text-sm">{focus.news.map(n=><li key={n.url}><a className="underline" href={n.url} target="_blank" rel="noreferrer">{n.title}</a><span className="ml-2 text-xs text-muted-foreground">{time(n.time)}</span></li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{focus?.news===null?"News unavailable":"No matching headlines in fetched feed."}</p>}
         <h4 className="mt-4 text-sm font-semibold">{focus?.name} coin directory · {period} · {focus?.total??0} tracked</h4>
@@ -106,7 +129,8 @@ export function NarrativePanel(){
         <p className="text-xs text-muted-foreground">{snap.fundamentalError?"Feed issue: "+snap.fundamentalError+" · ":""}{snap.fundamentalAt?"Fetched "+time(snap.fundamentalAt):"No verified data yet"} · Protocol USD TVL changes include price effects; not token inflows. Only mapped protocols.</p>
         {focus?.fundamentals?.length?<div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-left font-mono text-xs"><thead className="border-b"><tr>{["Coin / protocol","TVL USD","1D change","7D change"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{focus.fundamentals.map(f=><tr key={f.symbol} className="border-b"><td className="p-2"><a className="underline" href={f.url} target="_blank" rel="noreferrer">{f.symbol} / {f.protocol}</a></td><td className="p-2">{new Intl.NumberFormat("en-US",{notation:"compact",style:"currency",currency:"USD"}).format(f.tvl)}</td><td className="p-2">{fmt(f.change1d)}%</td><td className="p-2">{fmt(f.change7d)}%</td></tr>)}</tbody></table></div>:<p className="text-xs text-muted-foreground">N/A — no matched protocol TVL.</p>}
       </div>
-      <NarrativeSources sources={snap.sources} sector={focus?.name??"RWA"} period={period} protocols={focus?.fundamentals??[]}/>
+      <NarrativeSources sources={snap.sources} sector={focus.name} period={period} protocols={focus.fundamentals??[]}/>
+      </>}
       <p className="text-xs text-muted-foreground">Spot delta = aggressive buy quote volume minus aggressive sell quote volume, not actual capital deposits or net exchange flows. Curated Binance spot baskets only. Early rotation is a heuristic watch signal, not a pump prediction. No trades are placed.</p>
     </>}
   </section>;
